@@ -1,4 +1,5 @@
 #include <memory>
+#include <algorithm>
 #include <ros/ros.h>
 #include <sensor_msgs/Imu.h>
 #include <sensor_msgs/Image.h>
@@ -51,7 +52,11 @@ public:
   }
 
   void spin() {
-    ros::spin();
+    const int spinner_threads = std::max(1, nh.param<int>("ros_spinner_threads", 4));
+    ROS_INFO_STREAM("GLIM ROS spinner threads: " << spinner_threads);
+    ros::AsyncSpinner spinner(spinner_threads);
+    spinner.start();
+    ros::waitForShutdown();
 
     glim_ros->wait(true);
     glim_ros->save("/tmp/dump");

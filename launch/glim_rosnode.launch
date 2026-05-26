@@ -1,4 +1,46 @@
 <launch>
+	<arg name="config_path" default="config"/>
+	<arg name="glim_input_imu_topic" default=""/>
+	<arg name="glim_input_points_topic" default=""/>
+	<arg name="glim_input_image_topic" default=""/>
+	<arg name="glim_cbs_bridge_enable" default="false"/>
+	<arg name="glim_cbs_mode" default="observe_only"/>
+	<arg name="glim_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_out"/>
+	<arg name="glim_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_in"/>
+	<arg name="glim_cbs_odometry_topic" default="/glim/cbs/odometry"/>
+	<arg name="glim_cbs_belief_timestamp_tolerance_sec" default="0.12"/>
+	<arg name="glim_cbs_belief_receive_start_delay_sec" default="0.0"/>
+	<arg name="glim_cbs_belief_exchange_window_size" default="25"/>
+	<arg name="glim_cbs_odom_sender_mode" default="adjacent_window"/>
+	<arg name="glim_cbs_odom_unmatched_retry_max_age_sec" default="5.0"/>
+	<arg name="glim_cbs_odom_unmatched_retry_max_beliefs" default="500"/>
+	<arg name="glim_cbs_k2g_odom_factor_covariance_scale" default="1.0"/>
+	<arg name="glim_cbs_rerun_visualizer_enable" default="false"/>
+	<arg name="glim_cbs_rerun_recording_id" default=""/>
+	<arg name="glim_cbs_rerun_host" default="auto"/>
+	<arg name="glim_cbs_rerun_uncertainty_scale" default="1.25"/>
+	<arg name="glim_ros_spinner_threads" default="4"/>
 	<node pkg="glim_ros" type="glim_rosnode" name="glim_rosnode" output="screen">
+		<param name="config_path" value="$(arg config_path)" />
+		<param name="ros_spinner_threads" value="$(arg glim_ros_spinner_threads)" />
+		<param name="glim_cbs_bridge_enable" value="$(arg glim_cbs_bridge_enable)" />
+		<param name="glim_cbs_mode" value="$(arg glim_cbs_mode)" />
+		<param name="glim_cbs_odom_belief_in_topic" value="$(arg glim_cbs_odom_belief_in_topic)" />
+		<param name="glim_cbs_odom_belief_out_topic" value="$(arg glim_cbs_odom_belief_out_topic)" />
+		<param name="glim_cbs_odometry_topic" value="$(arg glim_cbs_odometry_topic)" />
+		<param name="glim_cbs_belief_timestamp_tolerance_sec" value="$(arg glim_cbs_belief_timestamp_tolerance_sec)" />
+		<param name="glim_cbs_belief_receive_start_delay_sec" value="$(arg glim_cbs_belief_receive_start_delay_sec)" />
+		<param name="glim_cbs_belief_exchange_window_size" value="$(arg glim_cbs_belief_exchange_window_size)" />
+		<param name="glim_cbs_odom_sender_mode" value="$(arg glim_cbs_odom_sender_mode)" />
+		<param name="glim_cbs_odom_unmatched_retry_max_age_sec" value="$(arg glim_cbs_odom_unmatched_retry_max_age_sec)" />
+		<param name="glim_cbs_odom_unmatched_retry_max_beliefs" value="$(arg glim_cbs_odom_unmatched_retry_max_beliefs)" />
+		<param name="glim_cbs_k2g_odom_factor_covariance_scale" value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)" />
+		<param name="glim_cbs_rerun_visualizer_enable" value="$(arg glim_cbs_rerun_visualizer_enable)" />
+		<param name="glim_cbs_rerun_recording_id" value="$(arg glim_cbs_rerun_recording_id)" />
+		<param name="glim_cbs_rerun_host" value="$(arg glim_cbs_rerun_host)" />
+		<param name="glim_cbs_rerun_uncertainty_scale" value="$(arg glim_cbs_rerun_uncertainty_scale)" />
+		<remap if="$(eval arg('glim_input_imu_topic') != '')" from="/os_cloud_node/imu" to="$(arg glim_input_imu_topic)" />
+		<remap if="$(eval arg('glim_input_points_topic') != '')" from="/os_cloud_node/points" to="$(arg glim_input_points_topic)" />
+		<remap if="$(eval arg('glim_input_image_topic') != '')" from="/image" to="$(arg glim_input_image_topic)" />
 	</node>
 </launch>

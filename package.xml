@@ -16,6 +16,11 @@
   <depend>roslib</depend>
   <depend>rosbag</depend>
   <depend>sensor_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>rosgraph_msgs</depend>
+  <depend>liorf</depend>
+  <depend>cbs</depend>
+  <depend>aria_viz</depend>
 
 </package>
-

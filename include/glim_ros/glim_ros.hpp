@@ -13,6 +13,7 @@ class OdometryEstimationBase;
 class AsyncOdometryEstimation;
 class AsyncSubMapping;
 class AsyncGlobalMapping;
+class GlimCbsBridge;
 
 class ExtensionModule;
 class GenericTopicSubscription;
@@ -52,6 +53,7 @@ private:
   std::unique_ptr<glim::AsyncOdometryEstimation> odometry_estimation;
   std::unique_ptr<glim::AsyncSubMapping> sub_mapping;
   std::unique_ptr<glim::AsyncGlobalMapping> global_mapping;
+  std::unique_ptr<glim::GlimCbsBridge> cbs_bridge;
 
   std::vector<std::shared_ptr<ExtensionModule>> extension_modules;
   std::vector<std::shared_ptr<GenericTopicSubscription>> extension_subs;

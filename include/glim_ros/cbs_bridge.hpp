@@ -1,0 +1,193 @@
+#pragma once
+
+#include <atomic>
+#include <array>
+#include <deque>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <gtsam/base/Matrix.h>
+#include <gtsam/geometry/Pose3.h>
+#include <gtsam/inference/Key.h>
+#include <gtsam/nonlinear/NonlinearFactorGraph.h>
+#include <gtsam/nonlinear/Values.h>
+#include <liorf/pose_odom_belief_array.h>
+#include <nav_msgs/Odometry.h>
+#include <ros/ros.h>
+#include <rosgraph_msgs/Clock.h>
+
+#include <cbs/bpsam/incremental_fixed_lag_bpsam_smoother.h>
+
+namespace gtsam_points {
+class IncrementalFixedLagSmootherExtWithFallback;
+}  // namespace gtsam_points
+
+namespace glim {
+
+class GlimCbsBridge {
+ public:
+  explicit GlimCbsBridge(ros::NodeHandle& private_nh);
+  ~GlimCbsBridge();
+
+  bool enabled() const { return enabled_; }
+  void shutdown();
+
+ private:
+  enum class Mode {
+    ObserveOnly,
+    Inject,
+  };
+
+  struct IncomingBelief {
+    cbs::AgentId source_agent = 0;
+    size_t from_pose_index = 0u;
+    size_t to_pose_index = 0u;
+    double from_stamp_sec = 0.0;
+    double to_stamp_sec = 0.0;
+    double relax_factor = 0.0;
+    std::array<double, 6> relative_mu{};
+    std::array<double, 36> covariance{};
+  };
+
+  struct MatchedBelief {
+    IncomingBelief incoming;
+    size_t local_from_index = 0u;
+    size_t local_to_index = 0u;
+    gtsam::Key local_from_key = 0u;
+    gtsam::Key local_to_key = 0u;
+    double from_abs_dt = 0.0;
+    double to_abs_dt = 0.0;
+  };
+
+  void configure(ros::NodeHandle& private_nh);
+  void registerCallbacks();
+
+  void beliefCallback(const liorf::pose_odom_belief_arrayConstPtr& msg);
+  void clockCallback(const rosgraph_msgs::ClockConstPtr& msg);
+
+  void onSmootherUpdate(
+      gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      gtsam::NonlinearFactorGraph& new_factors,
+      gtsam::Values& new_values,
+      std::map<std::uint64_t, double>& new_stamps);
+  void onSmootherUpdateFinish(
+      gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
+
+  void updatePoseTimestamps(const std::map<std::uint64_t, double>& new_stamps);
+  bool findClosestPoseByStamp(double stamp_sec,
+                              size_t* index,
+                              double* abs_dt) const;
+  bool isLikelyActivePose(size_t index) const;
+  bool shouldRetry(const IncomingBelief& belief) const;
+  double latestPoseStamp() const;
+
+  std::vector<MatchedBelief> consumeIncoming();
+  bool shouldInject(const MatchedBelief& matched);
+  bool appendExternalFactor(const MatchedBelief& matched,
+                            gtsam::NonlinearFactorGraph* new_factors);
+  void updateSidecar(const gtsam::NonlinearFactorGraph& new_factors,
+                     const gtsam::Values& new_values,
+                     const std::map<std::uint64_t, double>& new_stamps);
+  void publishOutgoingBeliefs(const ros::Time& stamp);
+  void publishOdometryAndRerun(
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
+
+  gtsam::Pose3 lookupPose(
+      gtsam::Key key,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback* smoother,
+      const gtsam::Values* new_values) const;
+
+  static cbs::AgentId parseAgentId(const std::string& value,
+                                   cbs::AgentId fallback);
+  static gtsam::Matrix6 matrix6FromArray(const std::array<double, 36>& values);
+  static gtsam::Vector6 vector6FromArray(const std::array<double, 6>& values);
+  static void matrix6ToArray(const gtsam::Matrix& matrix,
+                             std::array<double, 36>* values);
+  static void vector6ToArray(const gtsam::Vector6& vector,
+                             std::array<double, 6>* values);
+  static bool finiteArray(const std::array<double, 6>& values);
+  static bool finiteArray(const std::array<double, 36>& values);
+  static bool isPoseKey(gtsam::Key key);
+  static size_t poseIndex(gtsam::Key key);
+  static gtsam::Key poseKey(size_t index);
+  static std::string poseToken(cbs::AgentId agent, size_t index);
+  static void writePoseCovarianceToOdometry(const gtsam::Matrix& covariance,
+                                            nav_msgs::Odometry* odometry);
+
+  void initRerun();
+  void drawRerunScalars(const ros::Time& stamp);
+  void drawRerunBeliefDebug(
+      const MatchedBelief& matched,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      const gtsam::Values& new_values);
+
+ private:
+  bool enabled_ = false;
+  Mode mode_ = Mode::ObserveOnly;
+  bool callbacks_registered_ = false;
+  int smoother_update_callback_id_ = -1;
+  int smoother_update_finish_callback_id_ = -1;
+
+  ros::NodeHandle nh_;
+  ros::Subscriber belief_sub_;
+  ros::Subscriber clock_sub_;
+  ros::Publisher belief_pub_;
+  ros::Publisher odom_pub_;
+
+  cbs::AgentId self_agent_id_ = static_cast<cbs::AgentId>('g');
+  cbs::AgentId peer_agent_id_ = static_cast<cbs::AgentId>('k');
+  std::string belief_in_topic_ = "/kimera/cbs/odom_belief_out";
+  std::string belief_out_topic_ = "/kimera/cbs/odom_belief_in";
+  std::string odometry_topic_ = "/glim/cbs/odometry";
+  std::string frame_id_ = "map";
+  std::string child_frame_id_ = "glim_imu";
+  std::string sender_mode_ = "adjacent_window";
+
+  double smoother_lag_sec_ = 5.0;
+  double timestamp_tolerance_sec_ = 0.12;
+  double receive_start_delay_sec_ = 0.0;
+  double receive_gate_reference_stamp_sec_ = 0.0;
+  bool receive_gate_reference_set_ = false;
+  double unmatched_retry_max_age_sec_ = 5.0;
+  size_t unmatched_retry_max_beliefs_ = 500u;
+  int belief_exchange_window_size_ = 25;
+  double covariance_scale_ = 1.0;
+  double relax_factor_ = 0.0;
+  size_t max_trajectory_len_ = 2000u;
+
+  std::unique_ptr<cbs::IncrementalFixedLagBpsamSmoother> sidecar_;
+  std::vector<double> pose_timestamps_sec_;
+  gtsam::Key last_pose_key_ = 0u;
+  bool has_last_pose_key_ = false;
+  bool last_outgoing_pair_valid_ = false;
+  gtsam::Key last_outgoing_from_key_ = 0u;
+  gtsam::Key last_outgoing_to_key_ = 0u;
+
+  mutable std::mutex incoming_mutex_;
+  std::deque<IncomingBelief> incoming_;
+  std::set<std::tuple<int, size_t, size_t, size_t, size_t>> injected_edges_;
+
+  std::atomic<size_t> received_total_{0u};
+  std::atomic<size_t> dropped_total_{0u};
+  std::atomic<size_t> matched_total_{0u};
+  std::atomic<size_t> injected_total_{0u};
+  std::atomic<size_t> duplicate_total_{0u};
+  std::atomic<size_t> rejected_total_{0u};
+  std::atomic<size_t> retried_total_{0u};
+  std::atomic<size_t> outgoing_total_{0u};
+
+  bool rerun_enable_ = false;
+  std::string rerun_recording_id_;
+  std::string rerun_host_ = "auto";
+  double rerun_uncertainty_scale_ = 1.25;
+  std::vector<gtsam::Pose3> rerun_trajectory_;
+
+  class RerunImpl;
+  std::unique_ptr<RerunImpl> rerun_;
+};
+
+}  // namespace glim

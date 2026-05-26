@@ -1,3 +1,4 @@
+#include <glim_ros/cbs_bridge.hpp>
 #include <glim_ros/glim_ros.hpp>
 
 #include <spdlog/spdlog.h>
@@ -71,6 +72,7 @@ GlimROS::GlimROS(ros::NodeHandle& nh) {
 
   time_keeper.reset(new glim::TimeKeeper);
   preprocessor.reset(new glim::CloudPreprocessor);
+  cbs_bridge.reset(new glim::GlimCbsBridge(nh));
 
   // Odometry estimation
   glim::Config config_odometry(glim::GlobalConfig::get_config_path("config_odometry"));
@@ -153,6 +155,9 @@ GlimROS::GlimROS(ros::NodeHandle& nh) {
 GlimROS::~GlimROS() {
   kill_switch = true;
   thread.join();
+  if (cbs_bridge) {
+    cbs_bridge->shutdown();
+  }
 }
 
 const std::vector<std::shared_ptr<ExtensionModule>>& GlimROS::extensions() {
