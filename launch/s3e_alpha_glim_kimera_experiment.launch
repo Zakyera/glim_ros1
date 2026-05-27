@@ -12,14 +12,23 @@
   <arg name="glim_input_points_topic" default="/Alpha/velodyne_points"/>
   <arg name="glim_input_image_topic" default=""/>
   <arg name="glim_ros_spinner_threads" default="4"/>
-  <arg name="glim_cbs_mode" default="observe_only"/>
+  <arg name="glim_timing_enable" default="false"/>
+  <arg name="glim_cbs_mode" default="temporary_linear"/>
+  <arg name="glim_cbs_outgoing_marginal_source" default="direct"/>
   <arg name="enable_cbs_bridge" default="true"/>
   <arg name="cbs_belief_receive_start_delay_sec" default="20.0"/>
   <arg name="glim_belief_timestamp_tolerance_sec" default="0.12"/>
   <arg name="kimera_belief_timestamp_tolerance_sec" default="0.2"/>
   <arg name="glim_belief_exchange_window_size" default="25"/>
-  <arg name="kimera_cbs_odom_sender_mode" default="adjacent_window"/>
-  <arg name="glim_cbs_odom_sender_mode" default="adjacent_window"/>
+  <arg name="kimera_cbs_odom_sender_mode" default="time_horizon_window"/>
+  <arg name="glim_cbs_odom_sender_mode" default="time_horizon_window"/>
+  <arg name="cbs_odom_duration_gate_enable" default="true"/>
+  <arg name="cbs_odom_duration_tolerance_sec" default="0.06"/>
+  <arg name="cbs_odom_duration_ratio_min" default="0.5"/>
+  <arg name="cbs_odom_duration_ratio_max" default="2.0"/>
+  <arg name="cbs_odom_horizon_sec" default="0.20"/>
+  <arg name="cbs_odom_horizon_tolerance_sec" default="0.06"/>
+  <arg name="cbs_odom_max_horizon_pairs_per_update" default="25"/>
   <arg name="cbs_odom_unmatched_retry_max_age_sec" default="5.0"/>
   <arg name="cbs_odom_unmatched_retry_max_beliefs" default="500"/>
   <arg name="glim_cbs_k2g_odom_factor_covariance_scale" default="1.0"/>
@@ -91,8 +100,11 @@
     <arg name="glim_input_points_topic" value="$(arg glim_input_points_topic)"/>
     <arg name="glim_input_image_topic" value="$(arg glim_input_image_topic)"/>
     <arg name="glim_ros_spinner_threads" value="$(arg glim_ros_spinner_threads)"/>
+    <arg name="glim_timing_enable" value="$(arg glim_timing_enable)"/>
     <arg name="glim_cbs_bridge_enable" value="$(arg enable_cbs_bridge)"/>
     <arg name="glim_cbs_mode" value="$(arg glim_cbs_mode)"/>
+    <arg name="glim_cbs_outgoing_marginal_source"
+         value="$(arg glim_cbs_outgoing_marginal_source)"/>
     <arg name="glim_cbs_odom_belief_in_topic"
          value="$(arg glim_cbs_odom_belief_in_topic)"/>
     <arg name="glim_cbs_odom_belief_out_topic"
@@ -106,6 +118,20 @@
          value="$(arg glim_belief_exchange_window_size)"/>
     <arg name="glim_cbs_odom_sender_mode"
          value="$(arg glim_cbs_odom_sender_mode)"/>
+    <arg name="glim_cbs_odom_duration_gate_enable"
+         value="$(arg cbs_odom_duration_gate_enable)"/>
+    <arg name="glim_cbs_odom_duration_tolerance_sec"
+         value="$(arg cbs_odom_duration_tolerance_sec)"/>
+    <arg name="glim_cbs_odom_duration_ratio_min"
+         value="$(arg cbs_odom_duration_ratio_min)"/>
+    <arg name="glim_cbs_odom_duration_ratio_max"
+         value="$(arg cbs_odom_duration_ratio_max)"/>
+    <arg name="glim_cbs_odom_horizon_sec"
+         value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="glim_cbs_odom_horizon_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+    <arg name="glim_cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg cbs_odom_max_horizon_pairs_per_update)"/>
     <arg name="glim_cbs_odom_unmatched_retry_max_age_sec"
          value="$(arg cbs_odom_unmatched_retry_max_age_sec)"/>
     <arg name="glim_cbs_odom_unmatched_retry_max_beliefs"
@@ -154,6 +180,21 @@
          value="$(arg cbs_odom_unmatched_retry_max_beliefs)"/>
     <arg name="cbs_odom_sender_mode"
          value="$(arg kimera_cbs_odom_sender_mode)"/>
+    <arg name="cbs_odom_requesting_agent_id" value="g"/>
+    <arg name="cbs_external_odom_duration_gate_enable"
+         value="$(arg cbs_odom_duration_gate_enable)"/>
+    <arg name="cbs_external_odom_duration_tolerance_sec"
+         value="$(arg cbs_odom_duration_tolerance_sec)"/>
+    <arg name="cbs_external_odom_duration_ratio_min"
+         value="$(arg cbs_odom_duration_ratio_min)"/>
+    <arg name="cbs_external_odom_duration_ratio_max"
+         value="$(arg cbs_odom_duration_ratio_max)"/>
+    <arg name="cbs_odom_horizon_sec"
+         value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="cbs_odom_horizon_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+    <arg name="cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg cbs_odom_max_horizon_pairs_per_update)"/>
     <arg name="cbs_enable_soft_reset" value="$(arg cbs_enable_soft_reset)"/>
     <arg name="cbs_use_raw_previous_belief_gate"
          value="$(arg cbs_use_raw_previous_belief_gate)"/>

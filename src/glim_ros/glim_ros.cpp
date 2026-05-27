@@ -16,6 +16,7 @@
 #include <glim/util/extension_module.hpp>
 #include <glim/util/extension_module_ros.hpp>
 #include <glim/util/ros_cloud_converter.hpp>
+#include <glim/util/timing.hpp>
 #include <glim/preprocess/cloud_preprocessor.hpp>
 #include <glim/odometry/async_odometry_estimation.hpp>
 #include <glim/odometry/odometry_estimation_ct.hpp>
@@ -63,6 +64,12 @@ GlimROS::GlimROS(ros::NodeHandle& nh) {
   spdlog::info("config_path: {}", config_path);
   glim::GlobalConfig::instance(config_path);
   glim::Config config_ros(glim::GlobalConfig::get_config_path("config_ros"));
+
+  timing_enable = nh.param<bool>("glim_timing_enable", false);
+  glim::set_timing_enabled(timing_enable);
+  if (timing_enable) {
+    spdlog::info("GLIM timing rows enabled");
+  }
 
   keep_raw_points = config_ros.param<bool>("glim_ros", "keep_raw_points", false);
 
@@ -200,12 +207,29 @@ void GlimROS::insert_imu(double stamp, const Eigen::Vector3d& linear_acc, const 
 void GlimROS::insert_frame(const glim::RawPoints::Ptr& raw_points) {
   spdlog::trace("points: {:.6f}", raw_points->stamp);
 
+  const bool timing = glim::timing_enabled();
+  const auto total_start = glim::TimingClock::now();
+
+  const auto time_keeper_start = glim::TimingClock::now();
   time_keeper->process(raw_points);
+  const double time_keeper_ms =
+    timing ? glim::timing_elapsed_ms(time_keeper_start) : 0.0;
+
   // auto preprocessed = preprocessor->preprocess(raw_points->stamp, raw_points->times, raw_points->points);
+  const auto preprocess_start = glim::TimingClock::now();
   auto preprocessed = preprocessor->preprocess(raw_points);
+  const double preprocess_ms =
+    timing ? glim::timing_elapsed_ms(preprocess_start) : 0.0;
 
   if (!preprocessed || preprocessed->size() < 100) {
     spdlog::warn("skipping frame with too few points");
+    if (timing) {
+      ROS_INFO_STREAM(
+        "GLIM_ROS_INPUT_TIMING_ROW,"
+        << raw_points->stamp << "," << raw_points->size() << ",0,"
+        << time_keeper_ms << "," << preprocess_ms << ",0,0,"
+        << glim::timing_elapsed_ms(total_start) << ",-1,-1,0,1");
+    }
     return;
   }
 
@@ -215,10 +239,31 @@ void GlimROS::insert_frame(const glim::RawPoints::Ptr& raw_points) {
     preprocessed->raw_points = raw_points;
   }
 
+  int workload_before_wait = timing ? odometry_estimation->workload() : -1;
+  int wait_loops = 0;
+  const auto wait_start = glim::TimingClock::now();
   while (odometry_estimation->workload() > 10) {
+    ++wait_loops;
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
+  const double workload_wait_ms =
+    timing ? glim::timing_elapsed_ms(wait_start) : 0.0;
+  const int workload_after_wait = timing ? odometry_estimation->workload() : -1;
+
+  const auto enqueue_start = glim::TimingClock::now();
   odometry_estimation->insert_frame(preprocessed);
+  const double enqueue_ms = timing ? glim::timing_elapsed_ms(enqueue_start) : 0.0;
+
+  if (timing) {
+    ROS_INFO_STREAM(
+      "GLIM_ROS_INPUT_TIMING_ROW,"
+      << raw_points->stamp << "," << raw_points->size() << ","
+      << preprocessed->size() << "," << time_keeper_ms << ","
+      << preprocess_ms << "," << workload_wait_ms << "," << enqueue_ms
+      << "," << glim::timing_elapsed_ms(total_start) << ","
+      << workload_before_wait << "," << workload_after_wait << ","
+      << wait_loops << ",0");
+  }
 }
 
 void GlimROS::loop() {

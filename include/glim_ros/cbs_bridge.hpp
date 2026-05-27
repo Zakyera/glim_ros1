@@ -8,6 +8,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtsam/base/Matrix.h>
@@ -36,12 +37,19 @@ class GlimCbsBridge {
   bool enabled() const { return enabled_; }
   void shutdown();
 
- private:
+ public:
   enum class Mode {
     ObserveOnly,
-    Inject,
+    InjectPersistent,
+    TemporaryLinear,
   };
 
+  enum class OutgoingMarginalSource {
+    Direct,
+    SidecarBatch,
+  };
+
+ private:
   struct IncomingBelief {
     cbs::AgentId source_agent = 0;
     size_t from_pose_index = 0u;
@@ -87,12 +95,30 @@ class GlimCbsBridge {
 
   std::vector<MatchedBelief> consumeIncoming();
   bool shouldInject(const MatchedBelief& matched);
-  bool appendExternalFactor(const MatchedBelief& matched,
-                            gtsam::NonlinearFactorGraph* new_factors);
+  bool buildExternalFactor(
+      const MatchedBelief& matched,
+      gtsam::NonlinearFactor::shared_ptr* factor,
+      double* covariance_trace) const;
+  bool appendExternalFactor(
+      const MatchedBelief& matched,
+      gtsam::NonlinearFactorGraph* new_factors);
+  bool queueTemporaryFactor(const MatchedBelief& matched);
+  size_t applyTemporaryFactors(
+      gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
   void updateSidecar(const gtsam::NonlinearFactorGraph& new_factors,
                      const gtsam::Values& new_values,
                      const std::map<std::uint64_t, double>& new_stamps);
-  void publishOutgoingBeliefs(const ros::Time& stamp);
+  void publishOutgoingBeliefs(
+      const ros::Time& stamp,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
+  std::vector<std::pair<gtsam::Key, gtsam::Key>> buildTimeHorizonPairs(
+      const std::vector<gtsam::Key>& pose_keys) const;
+  std::vector<cbs::BPSAM::CbsOdometryBelief> getOdometryBeliefsDirect(
+      const gtsam::KeySet& request_keys,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) const;
+  std::vector<cbs::BPSAM::CbsOdometryBelief> getOdometryBeliefsDirectForPairs(
+      const std::vector<std::pair<gtsam::Key, gtsam::Key>>& pose_pairs,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) const;
   void publishOdometryAndRerun(
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
 
@@ -128,6 +154,8 @@ class GlimCbsBridge {
  private:
   bool enabled_ = false;
   Mode mode_ = Mode::ObserveOnly;
+  OutgoingMarginalSource outgoing_marginal_source_ =
+      OutgoingMarginalSource::Direct;
   bool callbacks_registered_ = false;
   int smoother_update_callback_id_ = -1;
   int smoother_update_finish_callback_id_ = -1;
@@ -155,6 +183,13 @@ class GlimCbsBridge {
   double unmatched_retry_max_age_sec_ = 5.0;
   size_t unmatched_retry_max_beliefs_ = 500u;
   int belief_exchange_window_size_ = 25;
+  bool duration_gate_enable_ = false;
+  double duration_tolerance_sec_ = 0.06;
+  double duration_ratio_min_ = 0.5;
+  double duration_ratio_max_ = 2.0;
+  double horizon_sec_ = 0.20;
+  double horizon_tolerance_sec_ = 0.06;
+  size_t max_horizon_pairs_per_update_ = 25u;
   double covariance_scale_ = 1.0;
   double relax_factor_ = 0.0;
   size_t max_trajectory_len_ = 2000u;
@@ -170,6 +205,7 @@ class GlimCbsBridge {
   mutable std::mutex incoming_mutex_;
   std::deque<IncomingBelief> incoming_;
   std::set<std::tuple<int, size_t, size_t, size_t, size_t>> injected_edges_;
+  gtsam::NonlinearFactorGraph pending_temporary_factors_;
 
   std::atomic<size_t> received_total_{0u};
   std::atomic<size_t> dropped_total_{0u};
@@ -178,6 +214,7 @@ class GlimCbsBridge {
   std::atomic<size_t> duplicate_total_{0u};
   std::atomic<size_t> rejected_total_{0u};
   std::atomic<size_t> retried_total_{0u};
+  std::atomic<size_t> duration_mismatch_total_{0u};
   std::atomic<size_t> outgoing_total_{0u};
 
   bool rerun_enable_ = false;

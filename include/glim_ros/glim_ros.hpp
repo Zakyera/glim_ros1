@@ -45,6 +45,7 @@ private:
   std::thread thread;
 
   bool keep_raw_points;
+  bool timing_enable;
   double imu_time_offset;
   double acc_scale;
   std::unique_ptr<glim::TimeKeeper> time_keeper;
