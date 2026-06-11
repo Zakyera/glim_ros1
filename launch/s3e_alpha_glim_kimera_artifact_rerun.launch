@@ -1,0 +1,45 @@
+<launch>
+  <arg name="run_dir" default=""/>
+  <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_recording_id" default="glim_kimera_artifact_aligned_replay"/>
+  <arg name="rate_scale" default="3.0"/>
+  <arg name="max_association_diff_sec" default="0.1"/>
+  <arg name="image_replay_enable" default="false"/>
+  <arg name="image_bag_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/S3E/S3E_Square_1/S3E_Square_1_alpha_ros1.bag"/>
+  <arg name="left_image_topic" default="/Alpha/left_camera/compressed"/>
+  <arg name="left_image_entity_path" default="video/left/image"/>
+  <arg name="right_image_topic" default=""/>
+  <arg name="right_image_entity_path" default="video/right/image"/>
+  <arg name="image_max_hz" default="10.0"/>
+  <arg name="comparison_replay_enable" default="false"/>
+  <arg name="comparison_start_anchor_enable" default="false"/>
+  <arg name="cbs_off_run_dir" default=""/>
+  <arg name="cbs_on_run_dir" default=""/>
+  <arg name="comparison_entity_root" default="comparison"/>
+
+  <node pkg="kimera_vio_ros"
+        type="artifact_rerun_visualizer_node"
+        name="artifact_rerun_visualizer"
+        output="screen"
+        required="true">
+    <param name="run_dir" value="$(arg run_dir)"/>
+    <param name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <param name="rerun_host" value="$(arg rerun_host)"/>
+    <param name="rate_scale" value="$(arg rate_scale)"/>
+    <param name="max_association_diff_sec" value="$(arg max_association_diff_sec)"/>
+    <param name="draw_ground_truth_static" value="true"/>
+    <param name="image_replay_enable" value="$(arg image_replay_enable)"/>
+    <param name="image_bag_path" value="$(arg image_bag_path)"/>
+    <param name="left_image_topic" value="$(arg left_image_topic)"/>
+    <param name="left_image_entity_path" value="$(arg left_image_entity_path)"/>
+    <param name="right_image_topic" value="$(arg right_image_topic)"/>
+    <param name="right_image_entity_path" value="$(arg right_image_entity_path)"/>
+    <param name="image_max_hz" value="$(arg image_max_hz)"/>
+    <param name="comparison_replay_enable" value="$(arg comparison_replay_enable)"/>
+    <param name="comparison_start_anchor_enable" value="$(arg comparison_start_anchor_enable)"/>
+    <param name="cbs_off_run_dir" value="$(arg cbs_off_run_dir)"/>
+    <param name="cbs_on_run_dir" value="$(arg cbs_on_run_dir)"/>
+    <param name="comparison_entity_root" value="$(arg comparison_entity_root)"/>
+  </node>
+</launch>

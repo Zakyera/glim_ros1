@@ -67,14 +67,31 @@
   <arg name="rerun_topic_visualizer_glim_uncertainty_scale" default="1500.0"/>
   <arg name="rerun_topic_visualizer_aligned_kimera_uncertainty_scale" default="1.25"/>
   <arg name="rerun_topic_visualizer_lag_scalars_enable" default="true"/>
+  <arg name="rerun_topic_visualizer_cbs_metrics_enable" default="true"/>
+  <arg name="rerun_topic_visualizer_accumulated_covariance_enable"
+       default="true"/>
+  <arg name="rerun_topic_visualizer_raw_kimera_enable" default="false"/>
+  <arg name="rerun_topic_visualizer_ground_truth_enable" default="true"/>
+  <arg name="rerun_topic_visualizer_common_aligned_overlay_enable"
+       default="true"/>
+  <arg name="rerun_topic_visualizer_ground_truth_path"
+       default="$(find glim_ros)/../datasets/S3E/S3E_Square_1/alpha_gt.txt"/>
+  <arg name="rerun_topic_visualizer_ground_truth_alignment_min_pairs"
+       default="20"/>
+  <arg name="rerun_topic_visualizer_ground_truth_alignment_min_path_length_m"
+       default="15.0"/>
+  <arg name="rerun_topic_visualizer_ground_truth_window_duration_sec"
+       default="60.0"/>
   <arg name="rerun_topic_visualizer_max_trajectory_len" default="2000"/>
   <arg name="rerun_topic_visualizer_kimera_landmarks_enable" default="true"/>
   <arg name="rerun_topic_visualizer_kimera_landmarks_topic"
        default="/kimera_vio_ros/landmarks"/>
   <arg name="rerun_topic_visualizer_kimera_landmarks_max_points"
        default="3000"/>
-  <arg name="glim_cbs_rerun_visualizer_enable" default="false"/>
+  <arg name="glim_cbs_rerun_visualizer_enable" default="true"/>
+  <arg name="glim_cbs_rerun_geometry_enable" default="false"/>
   <arg name="glim_cbs_rerun_uncertainty_scale" default="1500.0"/>
+  <arg name="kimera_rerun_scalar_metrics_enable" default="true"/>
 
   <arg name="glim_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_out"/>
   <arg name="glim_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_in"/>
@@ -139,7 +156,9 @@
     <arg name="glim_cbs_k2g_odom_factor_covariance_scale"
          value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)"/>
     <arg name="glim_cbs_rerun_visualizer_enable"
-         value="$(arg glim_cbs_rerun_visualizer_enable)"/>
+         value="$(eval arg('rerun_visualizer_enable') and arg('glim_cbs_rerun_visualizer_enable'))"/>
+    <arg name="glim_cbs_rerun_geometry_enable"
+         value="$(arg glim_cbs_rerun_geometry_enable)"/>
     <arg name="glim_cbs_rerun_recording_id" value="$(arg rerun_recording_id)"/>
     <arg name="glim_cbs_rerun_host" value="$(arg rerun_host)"/>
     <arg name="glim_cbs_rerun_uncertainty_scale"
@@ -154,6 +173,10 @@
     <arg name="visualize" value="$(arg kimera_visualize)"/>
     <arg name="node_output" value="$(arg kimera_node_output)"/>
     <arg name="rerun_visualizer_enable"
+         value="$(arg rerun_inline_visualizer_enable)"/>
+    <arg name="rerun_scalar_metrics_enable"
+         value="$(eval arg('rerun_visualizer_enable') and arg('kimera_rerun_scalar_metrics_enable'))"/>
+    <arg name="rerun_geometry_enable"
          value="$(arg rerun_inline_visualizer_enable)"/>
     <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
     <arg name="rerun_host" value="$(arg rerun_host)"/>
@@ -243,6 +266,30 @@
            value="$(arg rerun_topic_visualizer_aligned_kimera_uncertainty_scale)"/>
     <param name="lag_scalars_enable"
            value="$(arg rerun_topic_visualizer_lag_scalars_enable)"/>
+    <param name="cbs_metrics_enable"
+           value="$(arg rerun_topic_visualizer_cbs_metrics_enable)"/>
+    <param name="accumulated_covariance_enable"
+           value="$(arg rerun_topic_visualizer_accumulated_covariance_enable)"/>
+    <param name="publish_raw_kimera_enable"
+           value="$(arg rerun_topic_visualizer_raw_kimera_enable)"/>
+    <param name="publish_secondary_enable" value="true"/>
+    <param name="publish_aligned_kimera_enable" value="true"/>
+    <param name="ground_truth_enable"
+           value="$(arg rerun_topic_visualizer_ground_truth_enable)"/>
+    <param name="publish_common_aligned_overlay_enable"
+           value="$(arg rerun_topic_visualizer_common_aligned_overlay_enable)"/>
+    <param name="ground_truth_path"
+           value="$(arg rerun_topic_visualizer_ground_truth_path)"/>
+    <param name="ground_truth_alignment_min_pairs"
+           value="$(arg rerun_topic_visualizer_ground_truth_alignment_min_pairs)"/>
+    <param name="ground_truth_alignment_min_path_length_m"
+           value="$(arg rerun_topic_visualizer_ground_truth_alignment_min_path_length_m)"/>
+    <param name="ground_truth_window_duration_sec"
+           value="$(arg rerun_topic_visualizer_ground_truth_window_duration_sec)"/>
+    <param name="cbs_g2k_odom_belief_topic"
+           value="$(arg kimera_cbs_odom_belief_in_topic)"/>
+    <param name="cbs_k2g_odom_belief_topic"
+           value="$(arg kimera_cbs_odom_belief_out_topic)"/>
     <param name="world_alignment_enable"
            value="$(arg rerun_world_alignment_enable)"/>
     <param name="max_trajectory_len"

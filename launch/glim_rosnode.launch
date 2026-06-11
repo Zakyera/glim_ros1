@@ -24,6 +24,7 @@
 	<arg name="glim_cbs_odom_unmatched_retry_max_beliefs" default="500"/>
 	<arg name="glim_cbs_k2g_odom_factor_covariance_scale" default="1.0"/>
 	<arg name="glim_cbs_rerun_visualizer_enable" default="false"/>
+	<arg name="glim_cbs_rerun_geometry_enable" default="true"/>
 	<arg name="glim_cbs_rerun_recording_id" default=""/>
 	<arg name="glim_cbs_rerun_host" default="auto"/>
 	<arg name="glim_cbs_rerun_uncertainty_scale" default="1.25"/>
@@ -49,10 +50,11 @@
 			<param name="glim_cbs_odom_horizon_sec" value="$(arg glim_cbs_odom_horizon_sec)" />
 			<param name="glim_cbs_odom_horizon_tolerance_sec" value="$(arg glim_cbs_odom_horizon_tolerance_sec)" />
 			<param name="glim_cbs_odom_max_horizon_pairs_per_update" value="$(arg glim_cbs_odom_max_horizon_pairs_per_update)" />
-			<param name="glim_cbs_odom_unmatched_retry_max_age_sec" value="$(arg glim_cbs_odom_unmatched_retry_max_age_sec)" />
-		<param name="glim_cbs_odom_unmatched_retry_max_beliefs" value="$(arg glim_cbs_odom_unmatched_retry_max_beliefs)" />
-		<param name="glim_cbs_k2g_odom_factor_covariance_scale" value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)" />
-		<param name="glim_cbs_rerun_visualizer_enable" value="$(arg glim_cbs_rerun_visualizer_enable)" />
+				<param name="glim_cbs_odom_unmatched_retry_max_age_sec" value="$(arg glim_cbs_odom_unmatched_retry_max_age_sec)" />
+			<param name="glim_cbs_odom_unmatched_retry_max_beliefs" value="$(arg glim_cbs_odom_unmatched_retry_max_beliefs)" />
+			<param name="glim_cbs_k2g_odom_factor_covariance_scale" value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)" />
+			<param name="glim_cbs_rerun_visualizer_enable" value="$(arg glim_cbs_rerun_visualizer_enable)" />
+		<param name="glim_cbs_rerun_geometry_enable" value="$(arg glim_cbs_rerun_geometry_enable)" />
 		<param name="glim_cbs_rerun_recording_id" value="$(arg glim_cbs_rerun_recording_id)" />
 		<param name="glim_cbs_rerun_host" value="$(arg glim_cbs_rerun_host)" />
 		<param name="glim_cbs_rerun_uncertainty_scale" value="$(arg glim_cbs_rerun_uncertainty_scale)" />

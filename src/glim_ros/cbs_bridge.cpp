@@ -38,6 +38,13 @@ uint64_t stampToNSec(const ros::Time& stamp) {
          static_cast<uint64_t>(stamp.nsec);
 }
 
+uint64_t stampSecToNSec(const double stamp_sec) {
+  if (!std::isfinite(stamp_sec) || stamp_sec <= 0.0) {
+    return 0ull;
+  }
+  return static_cast<uint64_t>(std::llround(stamp_sec * 1.0e9));
+}
+
 std::string getDockerGatewayIp() {
   std::ifstream route_file("/proc/net/route");
   std::string line;
@@ -190,6 +197,7 @@ void GlimCbsBridge::shutdown() {
         smoother_update_callback_id_);
     OdometryEstimationCallbacks::on_smoother_update_finish.remove(
         smoother_update_finish_callback_id_);
+    OdometryEstimationCallbacks::on_timing.remove(odometry_timing_callback_id_);
     callbacks_registered_ = false;
   }
   belief_sub_.shutdown();
@@ -306,6 +314,8 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
 
   private_nh.param<bool>(
       "glim_cbs_rerun_visualizer_enable", rerun_enable_, false);
+  private_nh.param<bool>(
+      "glim_cbs_rerun_geometry_enable", rerun_geometry_enable_, true);
   private_nh.param<double>("glim_cbs_rerun_uncertainty_scale",
                            rerun_uncertainty_scale_,
                            rerun_uncertainty_scale_);
@@ -390,6 +400,9 @@ void GlimCbsBridge::registerCallbacks() {
   smoother_update_finish_callback_id_ =
       OdometryEstimationCallbacks::on_smoother_update_finish.add(
           std::bind(&GlimCbsBridge::onSmootherUpdateFinish, this, _1));
+  odometry_timing_callback_id_ =
+      OdometryEstimationCallbacks::on_timing.add(
+          std::bind(&GlimCbsBridge::onOdometryTiming, this, _1));
   callbacks_registered_ = true;
 }
 
@@ -514,9 +527,9 @@ void GlimCbsBridge::onSmootherUpdate(
     }
     bool accepted = false;
     if (mode_ == Mode::InjectPersistent) {
-      accepted = appendExternalFactor(matched, &new_factors);
+      accepted = appendExternalFactor(matched, smoother, new_values, &new_factors);
     } else if (mode_ == Mode::TemporaryLinear) {
-      accepted = queueTemporaryFactor(matched);
+      accepted = queueTemporaryFactor(matched, smoother, new_values);
     }
     if (accepted) {
       ++injected;
@@ -591,6 +604,10 @@ void GlimCbsBridge::onSmootherUpdateFinish(
   const auto outgoing_start = TimingClock::now();
   publishOutgoingBeliefs(stamp, smoother);
   const double outgoing_ms = timing ? timing_elapsed_ms(outgoing_start) : 0.0;
+  rerun_last_cbs_temporary_ms_ = temporary_ms;
+  rerun_last_cbs_publish_odometry_ms_ = publish_odom_ms;
+  rerun_last_cbs_publish_outgoing_ms_ = outgoing_ms;
+  rerun_last_cbs_total_ms_ = timing ? timing_elapsed_ms(total_start) : 0.0;
   const auto scalar_start = TimingClock::now();
   drawRerunScalars(stamp);
   const double scalar_ms = timing ? timing_elapsed_ms(scalar_start) : 0.0;
@@ -817,17 +834,21 @@ bool GlimCbsBridge::shouldInject(const MatchedBelief& matched) {
 
 bool GlimCbsBridge::buildExternalFactor(
     const MatchedBelief& matched,
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+    const gtsam::Values& new_values,
     gtsam::NonlinearFactor::shared_ptr* factor,
-    double* covariance_trace) const {
+    double* covariance_trace) {
   if (!factor) {
     return false;
   }
   try {
     gtsam::Matrix6 covariance = matrix6FromArray(matched.incoming.covariance);
-    covariance *= covariance_scale_;
     const gtsam::Pose3 measured =
         gtsam::Pose3::Expmap(vector6FromArray(matched.incoming.relative_mu));
-    const auto noise = gtsam::noiseModel::Gaussian::Covariance(covariance);
+    covariance *= covariance_scale_;
+
+    const gtsam::SharedNoiseModel noise =
+        gtsam::noiseModel::Gaussian::Covariance(covariance);
     *factor = std::make_shared<gtsam::BetweenFactor<gtsam::Pose3>>(
         matched.local_from_key, matched.local_to_key, measured, noise);
     if (covariance_trace) {
@@ -843,13 +864,17 @@ bool GlimCbsBridge::buildExternalFactor(
 
 bool GlimCbsBridge::appendExternalFactor(
     const MatchedBelief& matched,
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+    const gtsam::Values& new_values,
     gtsam::NonlinearFactorGraph* new_factors) {
   if (!new_factors) {
     return false;
   }
   gtsam::NonlinearFactor::shared_ptr factor;
   double covariance_trace = std::numeric_limits<double>::quiet_NaN();
-  if (!buildExternalFactor(matched, &factor, &covariance_trace) || !factor) {
+  if (!buildExternalFactor(
+          matched, smoother, new_values, &factor, &covariance_trace) ||
+      !factor) {
     return false;
   }
   try {
@@ -873,10 +898,15 @@ bool GlimCbsBridge::appendExternalFactor(
   }
 }
 
-bool GlimCbsBridge::queueTemporaryFactor(const MatchedBelief& matched) {
+bool GlimCbsBridge::queueTemporaryFactor(
+    const MatchedBelief& matched,
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+    const gtsam::Values& new_values) {
   gtsam::NonlinearFactor::shared_ptr factor;
   double covariance_trace = std::numeric_limits<double>::quiet_NaN();
-  if (!buildExternalFactor(matched, &factor, &covariance_trace) || !factor) {
+  if (!buildExternalFactor(
+          matched, smoother, new_values, &factor, &covariance_trace) ||
+      !factor) {
     return false;
   }
   pending_temporary_factors_.push_back(factor);
@@ -1321,7 +1351,7 @@ void GlimCbsBridge::publishOdometryAndRerun(
         timing ? timing_elapsed_ms(odom_publish_start) : 0.0;
 
     const auto rerun_start = TimingClock::now();
-    if (rerun_) {
+    if (rerun_ && rerun_geometry_enable_) {
       rerun_->visualizer.setTimeNSec(stampToNSec(stamp));
       rerun_->visualizer.drawTf("glim/base_link", pose, 0.5f);
       rerun_trajectory_.push_back(pose);
@@ -1401,42 +1431,158 @@ void GlimCbsBridge::initRerun() {
   rerun_ = std::make_unique<RerunImpl>(rerun_recording_id_, rerun_host_);
 }
 
+void GlimCbsBridge::onOdometryTiming(const OdometryTimingStatus& timing) {
+  if (!rerun_) {
+    return;
+  }
+
+  const uint64_t stamp_nsec = stampSecToNSec(timing.stamp_sec);
+  if (stamp_nsec > 0ull) {
+    rerun_->visualizer.setTimeNSec(stamp_nsec);
+  }
+  rerun_->visualizer.drawScalar("glim/timing/frame_index",
+                                static_cast<double>(timing.frame_index));
+  rerun_->visualizer.drawScalar("glim/timing/point_count",
+                                static_cast<double>(timing.point_count));
+  rerun_->visualizer.drawScalar(
+      "glim/timing/imu_integrated_count",
+      static_cast<double>(timing.imu_integrated_count));
+  rerun_->visualizer.drawScalar("glim/timing/new_factor_count",
+                                static_cast<double>(timing.new_factor_count));
+  rerun_->visualizer.drawScalar(
+      "glim/timing/active_frame_count",
+      static_cast<double>(timing.active_frame_count));
+  rerun_->visualizer.drawScalar(
+      "glim/timing/marginalized_frame_count",
+      static_cast<double>(timing.marginalized_frame_count));
+  rerun_->visualizer.drawScalar("glim/timing/state_lookup_ms",
+                                timing.state_lookup_ms);
+  rerun_->visualizer.drawScalar("glim/timing/inter_scan_imu_ms",
+                                timing.inter_scan_imu_ms);
+  rerun_->visualizer.drawScalar("glim/timing/imu_factor_ms",
+                                timing.imu_factor_ms);
+  rerun_->visualizer.drawScalar("glim/timing/intra_scan_imu_ms",
+                                timing.intra_scan_imu_ms);
+  rerun_->visualizer.drawScalar("glim/timing/deskew_ms", timing.deskew_ms);
+  rerun_->visualizer.drawScalar("glim/timing/point_covariance_ms",
+                                timing.point_covariance_ms);
+  rerun_->visualizer.drawScalar("glim/timing/cpu_frame_ms",
+                                timing.cpu_frame_ms);
+  rerun_->visualizer.drawScalar("glim/timing/create_frame_ms",
+                                timing.create_frame_ms);
+  rerun_->visualizer.drawScalar("glim/timing/create_factors_ms",
+                                timing.create_factors_ms);
+  rerun_->visualizer.drawScalar("glim/timing/pre_smoother_callback_ms",
+                                timing.pre_smoother_callback_ms);
+  rerun_->visualizer.drawScalar("glim/timing/smoother_update_ms",
+                                timing.smoother_update_ms);
+  rerun_->visualizer.drawScalar("glim/timing/post_smoother_callback_ms",
+                                timing.post_smoother_callback_ms);
+  rerun_->visualizer.drawScalar("glim/timing/marginalization_ms",
+                                timing.marginalization_ms);
+  rerun_->visualizer.drawScalar("glim/timing/update_frames_ms",
+                                timing.update_frames_ms);
+  rerun_->visualizer.drawScalar("glim/timing/imu_validation_ms",
+                                timing.imu_validation_ms);
+  rerun_->visualizer.drawScalar("glim/timing/update_callbacks_ms",
+                                timing.update_callbacks_ms);
+  rerun_->visualizer.drawScalar("glim/timing/total_ms", timing.total_ms);
+}
+
 void GlimCbsBridge::drawRerunScalars(const ros::Time& stamp) {
   if (!rerun_) {
     return;
   }
   rerun_->visualizer.setTimeNSec(stampToNSec(stamp));
+  const size_t received_total =
+      received_total_.load(std::memory_order_relaxed);
+  const size_t matched_total = matched_total_.load(std::memory_order_relaxed);
+  const size_t injected_total = injected_total_.load(std::memory_order_relaxed);
+  const size_t duplicate_total =
+      duplicate_total_.load(std::memory_order_relaxed);
+  const size_t rejected_total = rejected_total_.load(std::memory_order_relaxed);
+  const size_t dropped_total = dropped_total_.load(std::memory_order_relaxed);
+  const size_t retried_total = retried_total_.load(std::memory_order_relaxed);
+  const size_t duration_mismatch_total =
+      duration_mismatch_total_.load(std::memory_order_relaxed);
+  const size_t outgoing_total = outgoing_total_.load(std::memory_order_relaxed);
+  auto drawDelta = [this](const std::string& path,
+                          const size_t current,
+                          size_t* last) {
+    if (!last) {
+      return;
+    }
+    const size_t delta = current >= *last ? current - *last : current;
+    rerun_->visualizer.drawScalar(path, static_cast<double>(delta));
+    *last = current;
+  };
+
   rerun_->visualizer.drawScalar(
-      "glim/cbs/received_total",
-      static_cast<double>(received_total_.load(std::memory_order_relaxed)));
+      "glim/cbs/received_total", static_cast<double>(received_total));
   rerun_->visualizer.drawScalar(
-      "glim/cbs/matched_total",
-      static_cast<double>(matched_total_.load(std::memory_order_relaxed)));
+      "glim/cbs/matched_total", static_cast<double>(matched_total));
   rerun_->visualizer.drawScalar(
-      "glim/cbs/injected_total",
-      static_cast<double>(injected_total_.load(std::memory_order_relaxed)));
+      "glim/cbs/injected_total", static_cast<double>(injected_total));
   rerun_->visualizer.drawScalar(
-      "glim/cbs/duplicate_total",
-      static_cast<double>(duplicate_total_.load(std::memory_order_relaxed)));
+      "glim/cbs/duplicate_total", static_cast<double>(duplicate_total));
   rerun_->visualizer.drawScalar(
-      "glim/cbs/rejected_total",
-      static_cast<double>(rejected_total_.load(std::memory_order_relaxed)));
+      "glim/cbs/rejected_total", static_cast<double>(rejected_total));
   rerun_->visualizer.drawScalar(
-      "glim/cbs/dropped_total",
-      static_cast<double>(dropped_total_.load(std::memory_order_relaxed)));
+      "glim/cbs/dropped_total", static_cast<double>(dropped_total));
   rerun_->visualizer.drawScalar(
-      "glim/cbs/retried_total",
-      static_cast<double>(retried_total_.load(std::memory_order_relaxed)));
+      "glim/cbs/retried_total", static_cast<double>(retried_total));
   rerun_->visualizer.drawScalar(
-      "glim/cbs/outgoing_total",
-      static_cast<double>(outgoing_total_.load(std::memory_order_relaxed)));
+      "glim/cbs/duration_mismatch_total",
+      static_cast<double>(duration_mismatch_total));
+  rerun_->visualizer.drawScalar(
+      "glim/cbs/outgoing_total", static_cast<double>(outgoing_total));
+  rerun_->visualizer.drawScalar(
+      "glim/cbs/beliefs/published_total",
+      static_cast<double>(outgoing_total));
+
+  drawDelta("glim/cbs/beliefs/received_per_update",
+            received_total,
+            &rerun_last_received_total_);
+  drawDelta("glim/cbs/beliefs/matched_per_update",
+            matched_total,
+            &rerun_last_matched_total_);
+  drawDelta("glim/cbs/beliefs/added_to_factor_graph_per_update",
+            injected_total,
+            &rerun_last_injected_total_);
+  drawDelta("glim/cbs/beliefs/duplicate_per_update",
+            duplicate_total,
+            &rerun_last_duplicate_total_);
+  drawDelta("glim/cbs/beliefs/rejected_per_update",
+            rejected_total,
+            &rerun_last_rejected_total_);
+  drawDelta("glim/cbs/beliefs/dropped_by_receive_gate_per_update",
+            dropped_total,
+            &rerun_last_dropped_total_);
+  drawDelta("glim/cbs/beliefs/retried_per_update",
+            retried_total,
+            &rerun_last_retried_total_);
+  drawDelta("glim/cbs/beliefs/duration_mismatch_per_update",
+            duration_mismatch_total,
+            &rerun_last_duration_mismatch_total_);
+  drawDelta("glim/cbs/beliefs/published_per_update",
+            outgoing_total,
+            &rerun_last_outgoing_total_);
+
+  rerun_->visualizer.drawScalar("glim/cbs/timing/temporary_factor_ms",
+                                rerun_last_cbs_temporary_ms_);
+  rerun_->visualizer.drawScalar("glim/cbs/timing/publish_odometry_ms",
+                                rerun_last_cbs_publish_odometry_ms_);
+  rerun_->visualizer.drawScalar("glim/cbs/timing/publish_outgoing_ms",
+                                rerun_last_cbs_publish_outgoing_ms_);
+  rerun_->visualizer.drawScalar("glim/cbs/timing/update_finish_total_ms",
+                                rerun_last_cbs_total_ms_);
 }
 
 void GlimCbsBridge::drawRerunBeliefDebug(
     const MatchedBelief& matched,
     const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
     const gtsam::Values& new_values) {
-  if (!rerun_) {
+  if (!rerun_ || !rerun_geometry_enable_) {
     return;
   }
   try {

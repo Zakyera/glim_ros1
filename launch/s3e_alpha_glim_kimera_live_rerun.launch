@@ -1,0 +1,79 @@
+<launch>
+  <!-- Live-Rerun preset for GLIM/Kimera/CBS on S3E alpha.
+
+       This wrapper keeps the visualization configuration stable:
+       - external Rerun topic visualizer
+       - GLIM trajectory, Kimera aligned to GLIM, and GT aligned to GLIM
+       - raw Kimera trajectory hidden to avoid duplicate green curves
+       - CBS/timing scalar streams enabled
+       - posterior, relative-belief, and accumulated-belief covariance scalars enabled
+       - native RViz/Kimera UI disabled
+  -->
+
+  <arg name="bag_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/S3E/S3E_Square_1/S3E_Square_1_alpha_ros1.bag"/>
+  <arg name="bag_duration" default="60.0"/>
+  <arg name="bag_rate" default="1.0"/>
+  <arg name="bag_start" default="0.0"/>
+  <arg name="shutdown_on_bag_finish" default="false"/>
+  <arg name="enable_cbs_bridge" default="true"/>
+
+  <arg name="glim_config_path"
+       default="$(optenv CBSMS_GLIM_CONFIG_PATH /workspace/cbs_gtsam4.3/runs/runtime_configs/config_s3e_alpha_cpu_odom_only)"/>
+  <arg name="ground_truth_path"
+       default="$(find glim_ros)/../datasets/S3E/S3E_Square_1/alpha_gt.txt"/>
+
+  <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_recording_id" default=""/>
+
+  <include file="$(find glim_ros)/launch/s3e_alpha_glim_kimera_experiment.launch">
+    <arg name="bag_path" value="$(arg bag_path)"/>
+    <arg name="bag_duration" value="$(arg bag_duration)"/>
+    <arg name="bag_rate" value="$(arg bag_rate)"/>
+    <arg name="bag_start" value="$(arg bag_start)"/>
+    <arg name="shutdown_on_bag_finish" value="$(arg shutdown_on_bag_finish)"/>
+    <arg name="enable_cbs_bridge" value="$(arg enable_cbs_bridge)"/>
+
+    <arg name="glim_config_path" value="$(arg glim_config_path)"/>
+    <arg name="glim_timing_enable" value="true"/>
+    <arg name="glim_cbs_outgoing_marginal_source" value="direct"/>
+
+    <arg name="use_kimera_rviz" value="false"/>
+    <arg name="kimera_visualize" value="false"/>
+    <arg name="kimera_node_output" value="screen"/>
+
+    <arg name="rerun_visualization_mode" value="external_topics"/>
+    <arg name="rerun_visualizer_enable" value="true"/>
+    <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <arg name="rerun_host" value="$(arg rerun_host)"/>
+    <arg name="rerun_factor_graph_enable" value="false"/>
+    <arg name="rerun_world_alignment_enable" value="true"/>
+
+    <arg name="rerun_topic_visualizer_cbs_metrics_enable" value="true"/>
+    <arg name="rerun_topic_visualizer_accumulated_covariance_enable"
+         value="true"/>
+    <arg name="rerun_topic_visualizer_raw_kimera_enable" value="false"/>
+    <arg name="rerun_topic_visualizer_ground_truth_enable" value="true"/>
+    <arg name="rerun_topic_visualizer_ground_truth_path"
+         value="$(arg ground_truth_path)"/>
+    <arg name="rerun_topic_visualizer_ground_truth_alignment_min_pairs"
+         value="20"/>
+    <arg name="rerun_topic_visualizer_ground_truth_alignment_min_path_length_m"
+         value="15.0"/>
+    <arg name="rerun_topic_visualizer_ground_truth_window_duration_sec"
+         value="$(arg bag_duration)"/>
+    <arg name="rerun_topic_visualizer_glim_uncertainty_scale" value="1.25"/>
+    <arg name="rerun_topic_visualizer_aligned_kimera_uncertainty_scale"
+         value="1.25"/>
+
+    <arg name="glim_cbs_rerun_visualizer_enable" value="true"/>
+    <arg name="glim_cbs_rerun_geometry_enable" value="false"/>
+    <arg name="glim_cbs_rerun_uncertainty_scale" value="1.25"/>
+    <arg name="kimera_rerun_scalar_metrics_enable" value="true"/>
+
+    <arg name="kimera_cbs_odom_sender_mode" value="time_horizon_window"/>
+    <arg name="glim_cbs_odom_sender_mode" value="time_horizon_window"/>
+    <arg name="cbs_odom_duration_gate_enable" value="true"/>
+    <arg name="cbs_temporary_linear_already_applied_gate_enable" value="true"/>
+  </include>
+</launch>

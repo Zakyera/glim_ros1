@@ -3,9 +3,11 @@
 #include <atomic>
 #include <array>
 #include <deque>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -28,6 +30,8 @@ class IncrementalFixedLagSmootherExtWithFallback;
 }  // namespace gtsam_points
 
 namespace glim {
+
+struct OdometryTimingStatus;
 
 class GlimCbsBridge {
  public:
@@ -84,6 +88,7 @@ class GlimCbsBridge {
       std::map<std::uint64_t, double>& new_stamps);
   void onSmootherUpdateFinish(
       gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
+  void onOdometryTiming(const OdometryTimingStatus& timing);
 
   void updatePoseTimestamps(const std::map<std::uint64_t, double>& new_stamps);
   bool findClosestPoseByStamp(double stamp_sec,
@@ -97,12 +102,19 @@ class GlimCbsBridge {
   bool shouldInject(const MatchedBelief& matched);
   bool buildExternalFactor(
       const MatchedBelief& matched,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      const gtsam::Values& new_values,
       gtsam::NonlinearFactor::shared_ptr* factor,
-      double* covariance_trace) const;
+      double* covariance_trace);
   bool appendExternalFactor(
       const MatchedBelief& matched,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      const gtsam::Values& new_values,
       gtsam::NonlinearFactorGraph* new_factors);
-  bool queueTemporaryFactor(const MatchedBelief& matched);
+  bool queueTemporaryFactor(
+      const MatchedBelief& matched,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      const gtsam::Values& new_values);
   size_t applyTemporaryFactors(
       gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
   void updateSidecar(const gtsam::NonlinearFactorGraph& new_factors,
@@ -159,6 +171,7 @@ class GlimCbsBridge {
   bool callbacks_registered_ = false;
   int smoother_update_callback_id_ = -1;
   int smoother_update_finish_callback_id_ = -1;
+  int odometry_timing_callback_id_ = -1;
 
   ros::NodeHandle nh_;
   ros::Subscriber belief_sub_;
@@ -218,10 +231,24 @@ class GlimCbsBridge {
   std::atomic<size_t> outgoing_total_{0u};
 
   bool rerun_enable_ = false;
+  bool rerun_geometry_enable_ = true;
   std::string rerun_recording_id_;
   std::string rerun_host_ = "auto";
   double rerun_uncertainty_scale_ = 1.25;
   std::vector<gtsam::Pose3> rerun_trajectory_;
+  size_t rerun_last_received_total_ = 0u;
+  size_t rerun_last_dropped_total_ = 0u;
+  size_t rerun_last_matched_total_ = 0u;
+  size_t rerun_last_injected_total_ = 0u;
+  size_t rerun_last_duplicate_total_ = 0u;
+  size_t rerun_last_rejected_total_ = 0u;
+  size_t rerun_last_retried_total_ = 0u;
+  size_t rerun_last_duration_mismatch_total_ = 0u;
+  size_t rerun_last_outgoing_total_ = 0u;
+  double rerun_last_cbs_temporary_ms_ = 0.0;
+  double rerun_last_cbs_publish_odometry_ms_ = 0.0;
+  double rerun_last_cbs_publish_outgoing_ms_ = 0.0;
+  double rerun_last_cbs_total_ms_ = 0.0;
 
   class RerunImpl;
   std::unique_ptr<RerunImpl> rerun_;
