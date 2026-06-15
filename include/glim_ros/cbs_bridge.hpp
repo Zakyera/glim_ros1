@@ -24,6 +24,7 @@
 #include <rosgraph_msgs/Clock.h>
 
 #include <cbs/bpsam/incremental_fixed_lag_bpsam_smoother.h>
+#include <cbs/utils/health_aware_relative_cbs.h>
 
 namespace gtsam_points {
 class IncrementalFixedLagSmootherExtWithFallback;
@@ -206,6 +207,11 @@ class GlimCbsBridge {
   double covariance_scale_ = 1.0;
   double relax_factor_ = 0.0;
   size_t max_trajectory_len_ = 2000u;
+  cbs::health_aware::Params health_aware_params_;
+  cbs::health_aware::SenderHealthState sender_health_state_;
+  double last_sender_health_alpha_ = std::numeric_limits<double>::quiet_NaN();
+  double last_receiver_nis_nu_ = std::numeric_limits<double>::quiet_NaN();
+  double last_receiver_nis_alpha_ = std::numeric_limits<double>::quiet_NaN();
 
   std::unique_ptr<cbs::IncrementalFixedLagBpsamSmoother> sidecar_;
   std::vector<double> pose_timestamps_sec_;

@@ -41,6 +41,24 @@
   <arg name="cbs_temporary_linear_already_applied_dmu_threshold" default="0.001"/>
   <arg name="cbs_temporary_linear_already_applied_cov_rel_threshold" default="0.001"/>
   <arg name="cbs_d_reset" default="0.1"/>
+  <arg name="cbs_health_aware_enable" default="false"/>
+  <arg name="cbs_health_sender_enable" default="true"/>
+  <arg name="cbs_health_receiver_nis_enable" default="true"/>
+  <arg name="cbs_health_alpha_min" default="1.0"/>
+  <arg name="cbs_health_alpha_max" default="10.0"/>
+  <arg name="cbs_health_alpha_cons_max" default="100.0"/>
+  <arg name="cbs_health_chi2_threshold" default="16.81"/>
+  <arg name="cbs_health_beta_receiver_cov" default="1.0"/>
+  <arg name="cbs_health_w_logdet" default="1.0"/>
+  <arg name="cbs_health_w_lambda" default="0.0"/>
+  <arg name="cbs_health_w_growth" default="1.0"/>
+  <arg name="cbs_health_kappa" default="1.0"/>
+  <arg name="cbs_health_warmup_samples" default="20"/>
+  <arg name="cbs_health_rot_sigma0_rad" default="0.0523598776"/>
+  <arg name="cbs_health_trans_sigma0_m" default="0.10"/>
+  <arg name="cbs_health_floor_rot_sigma_rad" default="0.0174532925"/>
+  <arg name="cbs_health_floor_trans_sigma_m" default="0.03"/>
+  <arg name="cbs_health_eps" default="1e-9"/>
 
   <arg name="use_kimera_rviz" default="false"/>
   <arg name="kimera_visualize" default="false"/>
@@ -64,13 +82,17 @@
   <arg name="rerun_topic_visualizer_uncertainty_enable" default="true"/>
   <arg name="rerun_topic_visualizer_raw_covariance_enable" default="true"/>
   <arg name="rerun_topic_visualizer_kimera_uncertainty_scale" default="1.25"/>
-  <arg name="rerun_topic_visualizer_glim_uncertainty_scale" default="1500.0"/>
+  <arg name="rerun_topic_visualizer_glim_uncertainty_scale" default="1.25"/>
   <arg name="rerun_topic_visualizer_aligned_kimera_uncertainty_scale" default="1.25"/>
   <arg name="rerun_topic_visualizer_lag_scalars_enable" default="true"/>
   <arg name="rerun_topic_visualizer_cbs_metrics_enable" default="true"/>
   <arg name="rerun_topic_visualizer_accumulated_covariance_enable"
        default="true"/>
   <arg name="rerun_topic_visualizer_raw_kimera_enable" default="false"/>
+  <arg name="rerun_topic_visualizer_secondary_enable" default="false"/>
+  <arg name="rerun_topic_visualizer_aligned_kimera_enable" default="false"/>
+  <arg name="rerun_topic_visualizer_legacy_online_alignment_enable"
+       default="false"/>
   <arg name="rerun_topic_visualizer_ground_truth_enable" default="true"/>
   <arg name="rerun_topic_visualizer_common_aligned_overlay_enable"
        default="true"/>
@@ -90,7 +112,7 @@
        default="3000"/>
   <arg name="glim_cbs_rerun_visualizer_enable" default="true"/>
   <arg name="glim_cbs_rerun_geometry_enable" default="false"/>
-  <arg name="glim_cbs_rerun_uncertainty_scale" default="1500.0"/>
+  <arg name="glim_cbs_rerun_uncertainty_scale" default="1.25"/>
   <arg name="kimera_rerun_scalar_metrics_enable" default="true"/>
 
   <arg name="glim_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_out"/>
@@ -155,6 +177,42 @@
          value="$(arg cbs_odom_unmatched_retry_max_beliefs)"/>
     <arg name="glim_cbs_k2g_odom_factor_covariance_scale"
          value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)"/>
+    <arg name="glim_cbs_health_aware_enable"
+         value="$(arg cbs_health_aware_enable)"/>
+    <arg name="glim_cbs_health_sender_enable"
+         value="$(arg cbs_health_sender_enable)"/>
+    <arg name="glim_cbs_health_receiver_nis_enable"
+         value="$(arg cbs_health_receiver_nis_enable)"/>
+    <arg name="glim_cbs_health_alpha_min"
+         value="$(arg cbs_health_alpha_min)"/>
+    <arg name="glim_cbs_health_alpha_max"
+         value="$(arg cbs_health_alpha_max)"/>
+    <arg name="glim_cbs_health_alpha_cons_max"
+         value="$(arg cbs_health_alpha_cons_max)"/>
+    <arg name="glim_cbs_health_chi2_threshold"
+         value="$(arg cbs_health_chi2_threshold)"/>
+    <arg name="glim_cbs_health_beta_receiver_cov"
+         value="$(arg cbs_health_beta_receiver_cov)"/>
+    <arg name="glim_cbs_health_w_logdet"
+         value="$(arg cbs_health_w_logdet)"/>
+    <arg name="glim_cbs_health_w_lambda"
+         value="$(arg cbs_health_w_lambda)"/>
+    <arg name="glim_cbs_health_w_growth"
+         value="$(arg cbs_health_w_growth)"/>
+    <arg name="glim_cbs_health_kappa"
+         value="$(arg cbs_health_kappa)"/>
+    <arg name="glim_cbs_health_warmup_samples"
+         value="$(arg cbs_health_warmup_samples)"/>
+    <arg name="glim_cbs_health_rot_sigma0_rad"
+         value="$(arg cbs_health_rot_sigma0_rad)"/>
+    <arg name="glim_cbs_health_trans_sigma0_m"
+         value="$(arg cbs_health_trans_sigma0_m)"/>
+    <arg name="glim_cbs_health_floor_rot_sigma_rad"
+         value="$(arg cbs_health_floor_rot_sigma_rad)"/>
+    <arg name="glim_cbs_health_floor_trans_sigma_m"
+         value="$(arg cbs_health_floor_trans_sigma_m)"/>
+    <arg name="glim_cbs_health_eps"
+         value="$(arg cbs_health_eps)"/>
     <arg name="glim_cbs_rerun_visualizer_enable"
          value="$(eval arg('rerun_visualizer_enable') and arg('glim_cbs_rerun_visualizer_enable'))"/>
     <arg name="glim_cbs_rerun_geometry_enable"
@@ -235,6 +293,35 @@
     <arg name="cbs_d_reset" value="$(arg cbs_d_reset)"/>
     <arg name="cbs_l2k_odom_factor_covariance_scale"
          value="$(arg kimera_cbs_l2k_odom_factor_covariance_scale)"/>
+    <arg name="cbs_health_aware_enable"
+         value="$(arg cbs_health_aware_enable)"/>
+    <arg name="cbs_health_sender_enable"
+         value="$(arg cbs_health_sender_enable)"/>
+    <arg name="cbs_health_receiver_nis_enable"
+         value="$(arg cbs_health_receiver_nis_enable)"/>
+    <arg name="cbs_health_alpha_min" value="$(arg cbs_health_alpha_min)"/>
+    <arg name="cbs_health_alpha_max" value="$(arg cbs_health_alpha_max)"/>
+    <arg name="cbs_health_alpha_cons_max"
+         value="$(arg cbs_health_alpha_cons_max)"/>
+    <arg name="cbs_health_chi2_threshold"
+         value="$(arg cbs_health_chi2_threshold)"/>
+    <arg name="cbs_health_beta_receiver_cov"
+         value="$(arg cbs_health_beta_receiver_cov)"/>
+    <arg name="cbs_health_w_logdet" value="$(arg cbs_health_w_logdet)"/>
+    <arg name="cbs_health_w_lambda" value="$(arg cbs_health_w_lambda)"/>
+    <arg name="cbs_health_w_growth" value="$(arg cbs_health_w_growth)"/>
+    <arg name="cbs_health_kappa" value="$(arg cbs_health_kappa)"/>
+    <arg name="cbs_health_warmup_samples"
+         value="$(arg cbs_health_warmup_samples)"/>
+    <arg name="cbs_health_rot_sigma0_rad"
+         value="$(arg cbs_health_rot_sigma0_rad)"/>
+    <arg name="cbs_health_trans_sigma0_m"
+         value="$(arg cbs_health_trans_sigma0_m)"/>
+    <arg name="cbs_health_floor_rot_sigma_rad"
+         value="$(arg cbs_health_floor_rot_sigma_rad)"/>
+    <arg name="cbs_health_floor_trans_sigma_m"
+         value="$(arg cbs_health_floor_trans_sigma_m)"/>
+    <arg name="cbs_health_eps" value="$(arg cbs_health_eps)"/>
     <arg name="cbs_backend_enable"
          value="$(arg kimera_cbs_backend_enable)"/>
     <arg name="include_pipeline_flags" value="$(arg include_pipeline_flags)"/>
@@ -272,8 +359,12 @@
            value="$(arg rerun_topic_visualizer_accumulated_covariance_enable)"/>
     <param name="publish_raw_kimera_enable"
            value="$(arg rerun_topic_visualizer_raw_kimera_enable)"/>
-    <param name="publish_secondary_enable" value="true"/>
-    <param name="publish_aligned_kimera_enable" value="true"/>
+    <param name="publish_secondary_enable"
+           value="$(arg rerun_topic_visualizer_secondary_enable)"/>
+    <param name="publish_aligned_kimera_enable"
+           value="$(arg rerun_topic_visualizer_aligned_kimera_enable)"/>
+    <param name="publish_legacy_online_alignment_enable"
+           value="$(arg rerun_topic_visualizer_legacy_online_alignment_enable)"/>
     <param name="ground_truth_enable"
            value="$(arg rerun_topic_visualizer_ground_truth_enable)"/>
     <param name="publish_common_aligned_overlay_enable"

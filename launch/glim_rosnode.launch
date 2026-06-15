@@ -23,6 +23,24 @@
 		<arg name="glim_cbs_odom_unmatched_retry_max_age_sec" default="5.0"/>
 	<arg name="glim_cbs_odom_unmatched_retry_max_beliefs" default="500"/>
 	<arg name="glim_cbs_k2g_odom_factor_covariance_scale" default="1.0"/>
+	<arg name="glim_cbs_health_aware_enable" default="false"/>
+	<arg name="glim_cbs_health_sender_enable" default="true"/>
+	<arg name="glim_cbs_health_receiver_nis_enable" default="true"/>
+	<arg name="glim_cbs_health_alpha_min" default="1.0"/>
+	<arg name="glim_cbs_health_alpha_max" default="10.0"/>
+	<arg name="glim_cbs_health_alpha_cons_max" default="100.0"/>
+	<arg name="glim_cbs_health_chi2_threshold" default="16.81"/>
+	<arg name="glim_cbs_health_beta_receiver_cov" default="1.0"/>
+	<arg name="glim_cbs_health_w_logdet" default="1.0"/>
+	<arg name="glim_cbs_health_w_lambda" default="0.0"/>
+	<arg name="glim_cbs_health_w_growth" default="1.0"/>
+	<arg name="glim_cbs_health_kappa" default="1.0"/>
+	<arg name="glim_cbs_health_warmup_samples" default="20"/>
+	<arg name="glim_cbs_health_rot_sigma0_rad" default="0.0523598776"/>
+	<arg name="glim_cbs_health_trans_sigma0_m" default="0.10"/>
+	<arg name="glim_cbs_health_floor_rot_sigma_rad" default="0.0174532925"/>
+	<arg name="glim_cbs_health_floor_trans_sigma_m" default="0.03"/>
+	<arg name="glim_cbs_health_eps" default="1e-9"/>
 	<arg name="glim_cbs_rerun_visualizer_enable" default="false"/>
 	<arg name="glim_cbs_rerun_geometry_enable" default="true"/>
 	<arg name="glim_cbs_rerun_recording_id" default=""/>
@@ -53,6 +71,24 @@
 				<param name="glim_cbs_odom_unmatched_retry_max_age_sec" value="$(arg glim_cbs_odom_unmatched_retry_max_age_sec)" />
 			<param name="glim_cbs_odom_unmatched_retry_max_beliefs" value="$(arg glim_cbs_odom_unmatched_retry_max_beliefs)" />
 			<param name="glim_cbs_k2g_odom_factor_covariance_scale" value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)" />
+			<param name="glim_cbs_health_aware_enable" value="$(arg glim_cbs_health_aware_enable)" />
+			<param name="glim_cbs_health_sender_enable" value="$(arg glim_cbs_health_sender_enable)" />
+			<param name="glim_cbs_health_receiver_nis_enable" value="$(arg glim_cbs_health_receiver_nis_enable)" />
+			<param name="glim_cbs_health_alpha_min" value="$(arg glim_cbs_health_alpha_min)" />
+			<param name="glim_cbs_health_alpha_max" value="$(arg glim_cbs_health_alpha_max)" />
+			<param name="glim_cbs_health_alpha_cons_max" value="$(arg glim_cbs_health_alpha_cons_max)" />
+			<param name="glim_cbs_health_chi2_threshold" value="$(arg glim_cbs_health_chi2_threshold)" />
+			<param name="glim_cbs_health_beta_receiver_cov" value="$(arg glim_cbs_health_beta_receiver_cov)" />
+			<param name="glim_cbs_health_w_logdet" value="$(arg glim_cbs_health_w_logdet)" />
+			<param name="glim_cbs_health_w_lambda" value="$(arg glim_cbs_health_w_lambda)" />
+			<param name="glim_cbs_health_w_growth" value="$(arg glim_cbs_health_w_growth)" />
+			<param name="glim_cbs_health_kappa" value="$(arg glim_cbs_health_kappa)" />
+			<param name="glim_cbs_health_warmup_samples" value="$(arg glim_cbs_health_warmup_samples)" />
+			<param name="glim_cbs_health_rot_sigma0_rad" value="$(arg glim_cbs_health_rot_sigma0_rad)" />
+			<param name="glim_cbs_health_trans_sigma0_m" value="$(arg glim_cbs_health_trans_sigma0_m)" />
+			<param name="glim_cbs_health_floor_rot_sigma_rad" value="$(arg glim_cbs_health_floor_rot_sigma_rad)" />
+			<param name="glim_cbs_health_floor_trans_sigma_m" value="$(arg glim_cbs_health_floor_trans_sigma_m)" />
+			<param name="glim_cbs_health_eps" value="$(arg glim_cbs_health_eps)" />
 			<param name="glim_cbs_rerun_visualizer_enable" value="$(arg glim_cbs_rerun_visualizer_enable)" />
 		<param name="glim_cbs_rerun_geometry_enable" value="$(arg glim_cbs_rerun_geometry_enable)" />
 		<param name="glim_cbs_rerun_recording_id" value="$(arg glim_cbs_rerun_recording_id)" />
