@@ -107,6 +107,8 @@ const char* modeToken(GlimCbsBridge::Mode mode) {
       return "inject_persistent";
     case GlimCbsBridge::Mode::TemporaryLinear:
       return "temporary_linear";
+    case GlimCbsBridge::Mode::ActiveWindowTemporary:
+      return "active_window_temporary";
   }
   return "unknown";
 }
@@ -120,6 +122,29 @@ const char* outgoingMarginalSourceToken(
       return "sidecar_batch";
   }
   return "unknown";
+}
+
+cbs::BPSAM::CbsOdomFactorMode bpsamModeForGlimMode(
+    GlimCbsBridge::Mode mode) {
+  switch (mode) {
+    case GlimCbsBridge::Mode::InjectPersistent:
+      return cbs::BPSAM::CbsOdomFactorMode::Persistent;
+    case GlimCbsBridge::Mode::TemporaryLinear:
+      return cbs::BPSAM::CbsOdomFactorMode::TemporaryLinear;
+    case GlimCbsBridge::Mode::ActiveWindowTemporary:
+      return cbs::BPSAM::CbsOdomFactorMode::ActiveWindowTemporary;
+    case GlimCbsBridge::Mode::ObserveOnly:
+      return cbs::BPSAM::CbsOdomFactorMode::Legacy;
+  }
+  return cbs::BPSAM::CbsOdomFactorMode::Legacy;
+}
+
+bool factorMatchesPoseEdge(const gtsam::NonlinearFactor::shared_ptr& factor,
+                           gtsam::Key from_key,
+                           gtsam::Key to_key) {
+  return factor && factor->keys().size() == 2 &&
+         factor->keys().front() == from_key &&
+         factor->keys().back() == to_key;
 }
 
 std::string agentToken(cbs::AgentId agent_id) {
@@ -227,7 +252,9 @@ GlimCbsBridge::GlimCbsBridge(ros::NodeHandle& private_nh) : nh_(private_nh) {
   bpsam_params.robot_id = self_agent_id_;
   bpsam_params.sam_params_ = isam2_params;
   bpsam_params.reject_first_message = false;
-  bpsam_params.use_temporary_cbs_linear_factors = true;
+  bpsam_params.cbs_odom_factor_mode = bpsamModeForGlimMode(mode_);
+  bpsam_params.use_temporary_cbs_linear_factors =
+      mode_ == Mode::TemporaryLinear;
   bpsam_params.temporary_linear_already_applied_gate_enable = true;
   bpsam_params.gbp_update_params.enable_soft_reset = true;
   bpsam_params.gbp_update_params.d_reset = 0.1;
@@ -300,6 +327,9 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
     mode_ = Mode::InjectPersistent;
   } else if (mode == "temporary_linear") {
     mode_ = Mode::TemporaryLinear;
+  } else if (mode == "active_window_temporary" ||
+             mode == "fixed_lag_temporary") {
+    mode_ = Mode::ActiveWindowTemporary;
   } else {
     mode_ = Mode::ObserveOnly;
   }
@@ -554,6 +584,7 @@ void GlimCbsBridge::registerCallbacks() {
   using std::placeholders::_2;
   using std::placeholders::_3;
   using std::placeholders::_4;
+  using std::placeholders::_5;
   smoother_update_callback_id_ =
       OdometryEstimationCallbacks::on_smoother_update.add(
           std::bind(&GlimCbsBridge::onSmootherUpdate,
@@ -561,7 +592,8 @@ void GlimCbsBridge::registerCallbacks() {
                     _1,
                     _2,
                     _3,
-                    _4));
+                    _4,
+                    _5));
   smoother_update_finish_callback_id_ =
       OdometryEstimationCallbacks::on_smoother_update_finish.add(
           std::bind(&GlimCbsBridge::onSmootherUpdateFinish, this, _1));
@@ -660,7 +692,8 @@ void GlimCbsBridge::onSmootherUpdate(
     gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
     gtsam::NonlinearFactorGraph& new_factors,
     gtsam::Values& new_values,
-    std::map<std::uint64_t, double>& new_stamps) {
+    std::map<std::uint64_t, double>& new_stamps,
+    gtsam::FactorIndices& factors_to_remove) {
   if (!enabled_) {
     return;
   }
@@ -672,6 +705,18 @@ void GlimCbsBridge::onSmootherUpdate(
   const double update_timestamps_ms =
       timing ? timing_elapsed_ms(update_timestamps_start) : 0.0;
 
+  const auto remove_active_window_start = TimingClock::now();
+  const size_t active_window_removed =
+      removeExpiredActiveWindowFactors(
+          smoother, new_values, new_stamps, factors_to_remove);
+  const double remove_active_window_ms =
+      timing ? timing_elapsed_ms(remove_active_window_start) : 0.0;
+
+  const auto sidecar_start = TimingClock::now();
+  updateSidecar(new_factors, new_values, new_stamps);
+  const double sidecar_update_ms =
+      timing ? timing_elapsed_ms(sidecar_start) : 0.0;
+
   const auto consume_start = TimingClock::now();
   const std::vector<MatchedBelief> matched_beliefs = consumeIncoming();
   const double consume_incoming_ms =
@@ -681,35 +726,101 @@ void GlimCbsBridge::onSmootherUpdate(
   size_t rejected = 0u;
 
   const auto inject_loop_start = TimingClock::now();
-  for (const auto& matched : matched_beliefs) {
-    const bool duplicate_or_observe_skip = !shouldInject(matched);
-    if (duplicate_or_observe_skip) {
-      if (mode_ != Mode::ObserveOnly) {
+  if (mode_ == Mode::ActiveWindowTemporary) {
+    std::vector<MatchedBelief> selected_beliefs;
+    std::map<ReceiverEdgeId, size_t> selected_by_receiver_edge;
+    for (const auto& matched : matched_beliefs) {
+      const EdgeId edge_id = edgeId(matched);
+      if (injected_edges_.find(edge_id) != injected_edges_.end()) {
         ++duplicates;
+        drawRerunBeliefDebug(matched, smoother, new_values);
+        continue;
       }
-      drawRerunBeliefDebug(matched, smoother, new_values);
-      continue;
+
+      const ReceiverEdgeId receiver_edge_id = receiverEdgeId(matched);
+      if (active_window_external_factors_.find(receiver_edge_id) !=
+          active_window_external_factors_.end()) {
+        ++duplicates;
+        drawRerunBeliefDebug(matched, smoother, new_values);
+        ROS_INFO_STREAM(
+            "GLIM_CBS_ACTIVE_WINDOW_FACTOR_ROW,"
+            "skipped_receiver_edge_already_active,"
+            << poseToken(self_agent_id_, matched.local_from_index) << ","
+            << poseToken(self_agent_id_, matched.local_to_index) << ","
+            << poseToken(matched.incoming.source_agent,
+                         matched.incoming.from_pose_index)
+            << "->"
+            << poseToken(matched.incoming.source_agent,
+                         matched.incoming.to_pose_index));
+        continue;
+      }
+
+      auto selected_it = selected_by_receiver_edge.find(receiver_edge_id);
+      if (selected_it != selected_by_receiver_edge.end()) {
+        ++duplicates;
+        drawRerunBeliefDebug(matched, smoother, new_values);
+        ROS_INFO_STREAM(
+            "GLIM_CBS_ACTIVE_WINDOW_FACTOR_ROW,"
+            "skipped_receiver_edge_already_pending,"
+            << poseToken(self_agent_id_, matched.local_from_index) << ","
+            << poseToken(self_agent_id_, matched.local_to_index) << ","
+            << poseToken(matched.incoming.source_agent,
+                         matched.incoming.from_pose_index)
+            << "->"
+            << poseToken(matched.incoming.source_agent,
+                         matched.incoming.to_pose_index));
+        continue;
+      }
+      selected_by_receiver_edge.emplace(receiver_edge_id,
+                                        selected_beliefs.size());
+      selected_beliefs.push_back(matched);
     }
-    bool accepted = false;
-    if (mode_ == Mode::InjectPersistent) {
-      accepted = appendExternalFactor(matched, smoother, new_values, &new_factors);
-    } else if (mode_ == Mode::TemporaryLinear) {
-      accepted = queueTemporaryFactor(matched, smoother, new_values);
+
+    for (const auto& matched : selected_beliefs) {
+      const bool accepted = appendActiveWindowTemporaryFactor(
+          matched, smoother, new_values, &new_factors, factors_to_remove);
+      if (accepted) {
+        injected_edges_.insert(edgeId(matched));
+        ++injected;
+        drawRerunBeliefDebug(matched, smoother, new_values);
+      } else {
+        ++rejected;
+      }
     }
-    if (accepted) {
-      ++injected;
-      drawRerunBeliefDebug(matched, smoother, new_values);
-    } else {
-      ++rejected;
+  } else {
+    for (const auto& matched : matched_beliefs) {
+      const bool duplicate_or_observe_skip = !shouldInject(matched);
+      if (duplicate_or_observe_skip) {
+        if (mode_ != Mode::ObserveOnly) {
+          ++duplicates;
+        }
+        drawRerunBeliefDebug(matched, smoother, new_values);
+        continue;
+      }
+      bool accepted = false;
+      if (mode_ == Mode::InjectPersistent) {
+        accepted =
+            appendExternalFactor(matched, smoother, new_values, &new_factors);
+      } else if (mode_ == Mode::TemporaryLinear) {
+        accepted = queueTemporaryFactor(matched, smoother, new_values);
+      }
+      if (accepted) {
+        ++injected;
+        drawRerunBeliefDebug(matched, smoother, new_values);
+      } else {
+        ++rejected;
+      }
     }
+  }
+  if (!factors_to_remove.empty()) {
+    std::sort(factors_to_remove.begin(), factors_to_remove.end());
+    factors_to_remove.erase(
+        std::unique(factors_to_remove.begin(), factors_to_remove.end()),
+        factors_to_remove.end());
   }
   const double inject_loop_ms =
       timing ? timing_elapsed_ms(inject_loop_start) : 0.0;
 
-  const auto sidecar_start = TimingClock::now();
-  updateSidecar(new_factors, new_values, new_stamps);
-  const double sidecar_update_ms =
-      timing ? timing_elapsed_ms(sidecar_start) : 0.0;
   injected_total_.fetch_add(injected, std::memory_order_relaxed);
   duplicate_total_.fetch_add(duplicates, std::memory_order_relaxed);
   rejected_total_.fetch_add(rejected, std::memory_order_relaxed);
@@ -739,12 +850,16 @@ void GlimCbsBridge::onSmootherUpdate(
     ROS_INFO_STREAM(
         "GLIM_CBS_TIMING_ROW,on_smoother_update,"
         << (has_last_pose_key_ ? poseIndex(last_pose_key_) : 0u) << ","
-        << matched_beliefs.size() << "," << injected << "," << duplicates
-        << "," << rejected << "," << pending_count << ","
-        << pending_oldest_age_sec << "," << update_timestamps_ms << ","
-        << consume_incoming_ms << "," << inject_loop_ms << ","
-        << sidecar_update_ms << ",0,0,0,0,"
-        << timing_elapsed_ms(total_start));
+          << matched_beliefs.size() << "," << injected << "," << duplicates
+          << "," << rejected << "," << pending_count << ","
+          << pending_oldest_age_sec << "," << update_timestamps_ms << ","
+          << consume_incoming_ms << "," << inject_loop_ms << ","
+          << sidecar_update_ms << "," << remove_active_window_ms << ","
+          << active_window_removed << ","
+          << active_window_external_factors_.size() +
+                 pending_active_window_external_factors_.size()
+          << ",0,"
+          << timing_elapsed_ms(total_start));
   }
 }
 
@@ -755,6 +870,8 @@ void GlimCbsBridge::onSmootherUpdateFinish(
   }
   const bool timing = timing_enabled();
   const auto total_start = TimingClock::now();
+  commitPendingActiveWindowFactorRemovals();
+  registerPendingActiveWindowFactors(smoother);
   const auto temporary_start = TimingClock::now();
   const size_t temporary_applied = applyTemporaryFactors(smoother);
   const double temporary_ms = timing ? timing_elapsed_ms(temporary_start) : 0.0;
@@ -987,14 +1104,211 @@ bool GlimCbsBridge::shouldInject(const MatchedBelief& matched) {
   if (mode_ == Mode::ObserveOnly) {
     return false;
   }
-  const auto edge_id = std::make_tuple(
-      static_cast<int>(matched.incoming.source_agent),
-      matched.incoming.from_pose_index,
-      matched.incoming.to_pose_index,
-      matched.local_from_index,
-      matched.local_to_index);
+  const auto edge_id = edgeId(matched);
   const auto [_, inserted] = injected_edges_.insert(edge_id);
   return inserted;
+}
+
+GlimCbsBridge::EdgeId GlimCbsBridge::edgeId(const MatchedBelief& matched) const {
+  return std::make_tuple(static_cast<int>(matched.incoming.source_agent),
+                         matched.incoming.from_pose_index,
+                         matched.incoming.to_pose_index,
+                         matched.local_from_index,
+                         matched.local_to_index);
+}
+
+GlimCbsBridge::ReceiverEdgeId GlimCbsBridge::receiverEdgeId(
+    const MatchedBelief& matched) const {
+  return std::make_tuple(static_cast<int>(matched.incoming.source_agent),
+                         matched.local_from_index,
+                         matched.local_to_index);
+}
+
+size_t GlimCbsBridge::removeExpiredActiveWindowFactors(
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+    const gtsam::Values& new_values,
+    const std::map<std::uint64_t, double>& new_stamps,
+    gtsam::FactorIndices& factors_to_remove) {
+  if (mode_ != Mode::ActiveWindowTemporary ||
+      active_window_external_factors_.empty()) {
+    return 0u;
+  }
+  pending_active_window_external_factor_removals_.clear();
+
+  double latest_stamp = latestPoseStamp();
+  for (const auto& [key, stamp] : new_stamps) {
+    (void)key;
+    if (std::isfinite(stamp)) {
+      latest_stamp = std::isfinite(latest_stamp)
+                         ? std::max(latest_stamp, stamp)
+                         : stamp;
+    }
+  }
+  if (!std::isfinite(latest_stamp)) {
+    return 0u;
+  }
+
+  const double oldest_active_stamp = latest_stamp - smoother.smootherLag();
+  gtsam::KeySet active_pose_keys;
+  const auto& linearization_point = smoother.getLinearizationPoint();
+  const gtsam::NonlinearFactorGraph& factors = smoother.getFactors();
+  const auto find_factor_index =
+      [&](const ActiveWindowExternalFactor& tracked)
+          -> std::optional<gtsam::FactorIndex> {
+    if (tracked.factor_index && *tracked.factor_index < factors.size()) {
+      const auto& candidate = factors[*tracked.factor_index];
+      if (candidate == tracked.factor &&
+          factorMatchesPoseEdge(
+              candidate, tracked.local_from_key, tracked.local_to_key)) {
+        return *tracked.factor_index;
+      }
+    }
+    for (gtsam::FactorIndex i = 0; i < factors.size(); ++i) {
+      const auto& candidate = factors[i];
+      if (candidate == tracked.factor &&
+          factorMatchesPoseEdge(
+              candidate, tracked.local_from_key, tracked.local_to_key)) {
+        return i;
+      }
+    }
+    return std::nullopt;
+  };
+  for (size_t i = 0u; i < pose_timestamps_sec_.size(); ++i) {
+    const double stamp = pose_timestamps_sec_[i];
+    if (!std::isfinite(stamp) || stamp < oldest_active_stamp) {
+      continue;
+    }
+    const gtsam::Key key = poseKey(i);
+    if (linearization_point.exists(key) || new_values.exists(key)) {
+      active_pose_keys.insert(key);
+    }
+  }
+  for (const auto& [raw_key, stamp] : new_stamps) {
+    const gtsam::Key key = static_cast<gtsam::Key>(raw_key);
+    if (isPoseKey(key) && std::isfinite(stamp) &&
+        stamp >= oldest_active_stamp &&
+        (linearization_point.exists(key) || new_values.exists(key))) {
+      active_pose_keys.insert(key);
+    }
+  }
+
+  size_t removed = 0u;
+  for (auto it = active_window_external_factors_.begin();
+       it != active_window_external_factors_.end(); ++it) {
+    ActiveWindowExternalFactor& tracked = it->second;
+    const std::optional<gtsam::FactorIndex> factor_index =
+        find_factor_index(tracked);
+    if (factor_index) {
+      tracked.factor_index = *factor_index;
+    }
+    const bool still_active =
+        active_pose_keys.find(tracked.local_from_key) != active_pose_keys.end() &&
+        active_pose_keys.find(tracked.local_to_key) != active_pose_keys.end();
+    if (still_active && factor_index) {
+      continue;
+    }
+
+    ++removed;
+    if (factor_index) {
+      factors_to_remove.push_back(*factor_index);
+    } else {
+      ROS_WARN_STREAM(
+          "GLIM CBS active-window factor for "
+          << poseKeyToken(tracked.local_from_key) << "->"
+          << poseKeyToken(tracked.local_to_key)
+          << (still_active ? " lost its graph slot while still active"
+                           : " expired without a valid graph slot")
+          << "; dropping bookkeeping only");
+    }
+    pending_active_window_external_factor_removals_.push_back(it->first);
+    ROS_INFO_STREAM(
+        "GLIM_CBS_ACTIVE_WINDOW_FACTOR_ROW,active_window_stage_remove,"
+        << poseKeyToken(tracked.local_from_key) << ","
+        << poseKeyToken(tracked.local_to_key) << ",slot="
+        << (factor_index ? std::to_string(*factor_index) : "none")
+        << ",total_active=" << active_window_external_factors_.size());
+  }
+
+  return removed;
+}
+
+void GlimCbsBridge::commitPendingActiveWindowFactorRemovals() {
+  if (pending_active_window_external_factor_removals_.empty()) {
+    return;
+  }
+
+  for (const ReceiverEdgeId& receiver_edge_id :
+       pending_active_window_external_factor_removals_) {
+    const auto it = active_window_external_factors_.find(receiver_edge_id);
+    if (it == active_window_external_factors_.end()) {
+      continue;
+    }
+    const ActiveWindowExternalFactor tracked = it->second;
+    active_window_external_factors_.erase(it);
+    ROS_INFO_STREAM(
+        "GLIM_CBS_ACTIVE_WINDOW_FACTOR_ROW,active_window_remove_committed,"
+        << poseKeyToken(tracked.local_from_key) << ","
+        << poseKeyToken(tracked.local_to_key) << ",total_active="
+        << active_window_external_factors_.size());
+  }
+  pending_active_window_external_factor_removals_.clear();
+}
+
+void GlimCbsBridge::registerPendingActiveWindowFactors(
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) {
+  if (mode_ != Mode::ActiveWindowTemporary ||
+      pending_active_window_external_factors_.empty()) {
+    return;
+  }
+
+  const gtsam::ISAM2Result& result = smoother.getISAM2Result();
+  const gtsam::NonlinearFactorGraph& factors = smoother.getFactors();
+  for (auto& pending : pending_active_window_external_factors_) {
+    auto& tracked = pending.tracked;
+    std::optional<gtsam::FactorIndex> factor_index;
+    if (pending.new_factor_index < result.newFactorsIndices.size()) {
+      const gtsam::FactorIndex candidate =
+          result.newFactorsIndices[pending.new_factor_index];
+      if (candidate < factors.size() && factors[candidate] == tracked.factor &&
+          factorMatchesPoseEdge(factors[candidate],
+                                tracked.local_from_key,
+                                tracked.local_to_key)) {
+        factor_index = candidate;
+      }
+    }
+
+    if (!factor_index) {
+      for (gtsam::FactorIndex i = 0; i < factors.size(); ++i) {
+        if (factors[i] == tracked.factor &&
+            factorMatchesPoseEdge(
+                factors[i], tracked.local_from_key, tracked.local_to_key)) {
+          factor_index = i;
+          break;
+        }
+      }
+    }
+
+    if (!factor_index) {
+      ROS_FATAL_STREAM(
+          "GLIM CBS active-window factor for "
+          << poseKeyToken(tracked.local_from_key) << "->"
+          << poseKeyToken(tracked.local_to_key)
+          << " was inserted but no iSAM2 factor slot could be tracked");
+      pending_active_window_external_factors_.clear();
+      throw std::runtime_error(
+          "GLIM CBS active-window factor inserted without tracked slot");
+    }
+
+    tracked.factor_index = factor_index;
+    active_window_external_factors_.insert_or_assign(tracked.receiver_edge_id,
+                                                     tracked);
+    ROS_INFO_STREAM("GLIM_CBS_ACTIVE_WINDOW_FACTOR_ROW,slot_tracked,"
+                    << poseKeyToken(tracked.local_from_key) << ","
+                    << poseKeyToken(tracked.local_to_key) << ",slot="
+                    << *factor_index << ",total_active="
+                    << active_window_external_factors_.size());
+  }
+  pending_active_window_external_factors_.clear();
 }
 
 bool GlimCbsBridge::buildExternalFactor(
@@ -1120,6 +1434,64 @@ bool GlimCbsBridge::appendExternalFactor(
   }
 }
 
+bool GlimCbsBridge::appendActiveWindowTemporaryFactor(
+    const MatchedBelief& matched,
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+    const gtsam::Values& new_values,
+    gtsam::NonlinearFactorGraph* new_factors,
+    gtsam::FactorIndices& factors_to_remove) {
+  (void)factors_to_remove;
+  if (!new_factors) {
+    return false;
+  }
+  gtsam::NonlinearFactor::shared_ptr factor;
+  double covariance_trace = std::numeric_limits<double>::quiet_NaN();
+  if (!buildExternalFactor(
+          matched, smoother, new_values, &factor, &covariance_trace) ||
+      !factor) {
+    return false;
+  }
+  const ReceiverEdgeId receiver_edge_id = receiverEdgeId(matched);
+  auto active_it = active_window_external_factors_.find(receiver_edge_id);
+  if (active_it != active_window_external_factors_.end()) {
+    ROS_INFO_STREAM(
+        "GLIM_CBS_ACTIVE_WINDOW_FACTOR_ROW,"
+        "skipped_receiver_edge_already_active,"
+        << poseKeyToken(matched.local_from_key) << ","
+        << poseKeyToken(matched.local_to_key));
+    return false;
+  }
+
+  const size_t new_factor_index = new_factors->size();
+  new_factors->push_back(factor);
+
+  ActiveWindowExternalFactor tracked;
+  tracked.edge_id = edgeId(matched);
+  tracked.receiver_edge_id = receiver_edge_id;
+  tracked.local_from_key = matched.local_from_key;
+  tracked.local_to_key = matched.local_to_key;
+  tracked.factor = factor;
+  pending_active_window_external_factors_.push_back(
+      PendingActiveWindowExternalFactor{tracked, new_factor_index});
+  ROS_INFO_STREAM(
+      "GLIM_CBS_ODOM_INJECT_ROW,"
+      << poseToken(matched.incoming.source_agent,
+                   matched.incoming.from_pose_index)
+      << "->"
+      << poseToken(matched.incoming.source_agent,
+                   matched.incoming.to_pose_index)
+      << "," << poseToken(self_agent_id_, matched.local_from_index) << "->"
+      << poseToken(self_agent_id_, matched.local_to_index) << ","
+      << matched.from_abs_dt << "," << matched.to_abs_dt << ","
+      << covariance_trace << ",active_window_temporary_graph_queued");
+  ROS_INFO_STREAM("GLIM_CBS_ACTIVE_WINDOW_FACTOR_ROW,inserted,"
+                  << poseKeyToken(tracked.local_from_key) << ","
+                  << poseKeyToken(tracked.local_to_key) << ",total_active="
+                  << active_window_external_factors_.size() +
+                         pending_active_window_external_factors_.size());
+  return true;
+}
+
 bool GlimCbsBridge::queueTemporaryFactor(
     const MatchedBelief& matched,
     const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
@@ -1148,6 +1520,11 @@ bool GlimCbsBridge::queueTemporaryFactor(
 
 size_t GlimCbsBridge::applyTemporaryFactors(
     gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) {
+  if (mode_ == Mode::ActiveWindowTemporary) {
+    (void)smoother;
+    return 0u;
+  }
+
   if (mode_ != Mode::TemporaryLinear || pending_temporary_factors_.empty()) {
     return 0u;
   }
@@ -1255,23 +1632,37 @@ void GlimCbsBridge::publishOutgoingBeliefs(
   double set_marginalization_graph_ms = 0.0;
   double get_odometry_beliefs_ms = 0.0;
   try {
-    if (!explicit_pairs.empty()) {
-      const auto get_odometry_beliefs_start = TimingClock::now();
-      outgoing = getOdometryBeliefsDirectForPairs(explicit_pairs, smoother);
-      get_odometry_beliefs_ms =
-          timing ? timing_elapsed_ms(get_odometry_beliefs_start) : 0.0;
-    } else if (outgoing_marginal_source_ == OutgoingMarginalSource::SidecarBatch) {
+    const cbs::IncrementalFixedLagBpsamSmoother* local_covariance_smoother =
+        nullptr;
+    if (mode_ == Mode::ActiveWindowTemporary && sidecar_) {
       const auto set_marginalization_graph_start = TimingClock::now();
       sidecar_->setMarginalizationGraph(cbs::BPSAM::MarginalizationType::LOCAL);
       set_marginalization_graph_ms =
           timing ? timing_elapsed_ms(set_marginalization_graph_start) : 0.0;
+      local_covariance_smoother = sidecar_.get();
+    }
+    if (!explicit_pairs.empty()) {
+      const auto get_odometry_beliefs_start = TimingClock::now();
+      outgoing = getOdometryBeliefsDirectForPairs(
+          explicit_pairs, smoother, local_covariance_smoother);
+      get_odometry_beliefs_ms =
+          timing ? timing_elapsed_ms(get_odometry_beliefs_start) : 0.0;
+    } else if (outgoing_marginal_source_ == OutgoingMarginalSource::SidecarBatch &&
+               mode_ != Mode::ActiveWindowTemporary) {
+      if (!local_covariance_smoother) {
+        const auto set_marginalization_graph_start = TimingClock::now();
+        sidecar_->setMarginalizationGraph(cbs::BPSAM::MarginalizationType::LOCAL);
+        set_marginalization_graph_ms =
+            timing ? timing_elapsed_ms(set_marginalization_graph_start) : 0.0;
+      }
       const auto get_odometry_beliefs_start = TimingClock::now();
       outgoing = sidecar_->getOdometryBeliefs(request_keys, peer_agent_id_);
       get_odometry_beliefs_ms =
           timing ? timing_elapsed_ms(get_odometry_beliefs_start) : 0.0;
     } else {
       const auto get_odometry_beliefs_start = TimingClock::now();
-      outgoing = getOdometryBeliefsDirect(request_keys, smoother);
+      outgoing = getOdometryBeliefsDirect(
+          request_keys, smoother, local_covariance_smoother);
       get_odometry_beliefs_ms =
           timing ? timing_elapsed_ms(get_odometry_beliefs_start) : 0.0;
     }
@@ -1421,7 +1812,8 @@ GlimCbsBridge::buildTimeHorizonPairs(
 std::vector<cbs::BPSAM::CbsOdometryBelief>
 GlimCbsBridge::getOdometryBeliefsDirect(
     const gtsam::KeySet& request_keys,
-    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) const {
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+    const cbs::IncrementalFixedLagBpsamSmoother* covariance_smoother) const {
   std::vector<gtsam::Key> pose_keys;
   pose_keys.reserve(request_keys.size());
   for (const gtsam::Key key : request_keys) {
@@ -1438,13 +1830,15 @@ GlimCbsBridge::getOdometryBeliefsDirect(
   for (size_t i = 1u; i < pose_keys.size(); ++i) {
     pose_pairs.emplace_back(pose_keys[i - 1u], pose_keys[i]);
   }
-  return getOdometryBeliefsDirectForPairs(pose_pairs, smoother);
+  return getOdometryBeliefsDirectForPairs(
+      pose_pairs, smoother, covariance_smoother);
 }
 
 std::vector<cbs::BPSAM::CbsOdometryBelief>
 GlimCbsBridge::getOdometryBeliefsDirectForPairs(
     const std::vector<std::pair<gtsam::Key, gtsam::Key>>& pose_pairs,
-    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) const {
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+    const cbs::IncrementalFixedLagBpsamSmoother* covariance_smoother) const {
   const auto total_start = TimingClock::now();
   std::vector<cbs::BPSAM::CbsOdometryBelief> odometry_beliefs;
   odometry_beliefs.reserve(pose_pairs.size());
@@ -1475,9 +1869,17 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
       const gtsam::Pose3 measured_from_to = from_pose.between(to_pose);
       estimate_pose_pairs_ms += timing_elapsed_ms(estimate_pose_pair_start);
 
+      const bool use_local_covariance =
+          covariance_smoother && covariance_smoother->valueExists(from_key) &&
+          covariance_smoother->valueExists(to_key);
+
       const auto joint_info_start = TimingClock::now();
       const gtsam::JointMarginal joint_info =
-          smoother.jointMarginalInformation(gtsam::KeyVector{from_key, to_key});
+          use_local_covariance
+              ? covariance_smoother->jointMarginalInformation(
+                    gtsam::KeyVector{from_key, to_key})
+              : smoother.jointMarginalInformation(
+                    gtsam::KeyVector{from_key, to_key});
       const double joint_info_ms = timing_elapsed_ms(joint_info_start);
       joint_marginal_information_total_ms += joint_info_ms;
       joint_marginal_information_max_ms =
@@ -1494,9 +1896,11 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
         conditional_covariance = lambda_jj.inverse();
       }
       const gtsam::Matrix from_pose_covariance =
-          smoother.marginalCovariance(from_key);
+          use_local_covariance ? covariance_smoother->marginalCovariance(from_key)
+                               : smoother.marginalCovariance(from_key);
       const gtsam::Matrix to_pose_covariance =
-          smoother.marginalCovariance(to_key);
+          use_local_covariance ? covariance_smoother->marginalCovariance(to_key)
+                               : smoother.marginalCovariance(to_key);
       const double from_pose_trace = from_pose_covariance.trace();
       const double to_pose_trace = to_pose_covariance.trace();
       covariance_ms += timing_elapsed_ms(covariance_start);

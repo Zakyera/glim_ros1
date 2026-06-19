@@ -36,6 +36,7 @@
   <arg name="cbs_enable_soft_reset" default="true"/>
   <arg name="cbs_use_raw_previous_belief_gate" default="false"/>
   <arg name="cbs_use_temporary_cbs_linear_factors" default="true"/>
+  <arg name="cbs_odom_factor_mode" default="legacy"/>
   <arg name="cbs_temporary_linear_already_applied_gate_enable" default="true"/>
   <arg name="cbs_temporary_linear_already_applied_metric_threshold" default="0.01"/>
   <arg name="cbs_temporary_linear_already_applied_dmu_threshold" default="0.001"/>
@@ -141,7 +142,8 @@
     <arg name="glim_ros_spinner_threads" value="$(arg glim_ros_spinner_threads)"/>
     <arg name="glim_timing_enable" value="$(arg glim_timing_enable)"/>
     <arg name="glim_cbs_bridge_enable" value="$(arg enable_cbs_bridge)"/>
-    <arg name="glim_cbs_mode" value="$(arg glim_cbs_mode)"/>
+    <arg name="glim_cbs_mode"
+         value="$(eval arg('cbs_odom_factor_mode') if arg('cbs_odom_factor_mode') != 'legacy' else arg('glim_cbs_mode'))"/>
     <arg name="glim_cbs_outgoing_marginal_source"
          value="$(arg glim_cbs_outgoing_marginal_source)"/>
     <arg name="glim_cbs_odom_belief_in_topic"
@@ -282,6 +284,7 @@
     <arg name="cbs_reject_first_message" value="true"/>
     <arg name="cbs_use_temporary_cbs_linear_factors"
          value="$(arg cbs_use_temporary_cbs_linear_factors)"/>
+    <arg name="cbs_odom_factor_mode" value="$(arg cbs_odom_factor_mode)"/>
     <arg name="cbs_temporary_linear_already_applied_gate_enable"
          value="$(arg cbs_temporary_linear_already_applied_gate_enable)"/>
     <arg name="cbs_temporary_linear_already_applied_metric_threshold"

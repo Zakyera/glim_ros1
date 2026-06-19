@@ -10,11 +10,13 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <gtsam/base/Matrix.h>
 #include <gtsam/geometry/Pose3.h>
+#include <gtsam/inference/Factor.h>
 #include <gtsam/inference/Key.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>
@@ -47,6 +49,7 @@ class GlimCbsBridge {
     ObserveOnly,
     InjectPersistent,
     TemporaryLinear,
+    ActiveWindowTemporary,
   };
 
   enum class OutgoingMarginalSource {
@@ -76,6 +79,23 @@ class GlimCbsBridge {
     double to_abs_dt = 0.0;
   };
 
+  using EdgeId = std::tuple<int, size_t, size_t, size_t, size_t>;
+  using ReceiverEdgeId = std::tuple<int, size_t, size_t>;
+
+  struct ActiveWindowExternalFactor {
+    EdgeId edge_id;
+    ReceiverEdgeId receiver_edge_id;
+    gtsam::Key local_from_key = 0u;
+    gtsam::Key local_to_key = 0u;
+    gtsam::NonlinearFactor::shared_ptr factor;
+    std::optional<gtsam::FactorIndex> factor_index;
+  };
+
+  struct PendingActiveWindowExternalFactor {
+    ActiveWindowExternalFactor tracked;
+    size_t new_factor_index = 0u;
+  };
+
   void configure(ros::NodeHandle& private_nh);
   void registerCallbacks();
 
@@ -86,7 +106,8 @@ class GlimCbsBridge {
       gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
       gtsam::NonlinearFactorGraph& new_factors,
       gtsam::Values& new_values,
-      std::map<std::uint64_t, double>& new_stamps);
+      std::map<std::uint64_t, double>& new_stamps,
+      gtsam::FactorIndices& factors_to_remove);
   void onSmootherUpdateFinish(
       gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
   void onOdometryTiming(const OdometryTimingStatus& timing);
@@ -100,7 +121,17 @@ class GlimCbsBridge {
   double latestPoseStamp() const;
 
   std::vector<MatchedBelief> consumeIncoming();
+  EdgeId edgeId(const MatchedBelief& matched) const;
+  ReceiverEdgeId receiverEdgeId(const MatchedBelief& matched) const;
   bool shouldInject(const MatchedBelief& matched);
+  size_t removeExpiredActiveWindowFactors(
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      const gtsam::Values& new_values,
+      const std::map<std::uint64_t, double>& new_stamps,
+      gtsam::FactorIndices& factors_to_remove);
+  void registerPendingActiveWindowFactors(
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
+  void commitPendingActiveWindowFactorRemovals();
   bool buildExternalFactor(
       const MatchedBelief& matched,
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
@@ -112,6 +143,12 @@ class GlimCbsBridge {
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
       const gtsam::Values& new_values,
       gtsam::NonlinearFactorGraph* new_factors);
+  bool appendActiveWindowTemporaryFactor(
+      const MatchedBelief& matched,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      const gtsam::Values& new_values,
+      gtsam::NonlinearFactorGraph* new_factors,
+      gtsam::FactorIndices& factors_to_remove);
   bool queueTemporaryFactor(
       const MatchedBelief& matched,
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
@@ -128,10 +165,14 @@ class GlimCbsBridge {
       const std::vector<gtsam::Key>& pose_keys) const;
   std::vector<cbs::BPSAM::CbsOdometryBelief> getOdometryBeliefsDirect(
       const gtsam::KeySet& request_keys,
-      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) const;
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      const cbs::IncrementalFixedLagBpsamSmoother* covariance_smoother =
+          nullptr) const;
   std::vector<cbs::BPSAM::CbsOdometryBelief> getOdometryBeliefsDirectForPairs(
       const std::vector<std::pair<gtsam::Key, gtsam::Key>>& pose_pairs,
-      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) const;
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      const cbs::IncrementalFixedLagBpsamSmoother* covariance_smoother =
+          nullptr) const;
   void publishOdometryAndRerun(
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
 
@@ -223,7 +264,12 @@ class GlimCbsBridge {
 
   mutable std::mutex incoming_mutex_;
   std::deque<IncomingBelief> incoming_;
-  std::set<std::tuple<int, size_t, size_t, size_t, size_t>> injected_edges_;
+  std::set<EdgeId> injected_edges_;
+  std::map<ReceiverEdgeId, ActiveWindowExternalFactor>
+      active_window_external_factors_;
+  std::vector<PendingActiveWindowExternalFactor>
+      pending_active_window_external_factors_;
+  std::vector<ReceiverEdgeId> pending_active_window_external_factor_removals_;
   gtsam::NonlinearFactorGraph pending_temporary_factors_;
 
   std::atomic<size_t> received_total_{0u};

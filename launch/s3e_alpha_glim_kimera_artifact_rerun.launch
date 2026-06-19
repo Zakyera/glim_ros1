@@ -4,6 +4,7 @@
   <arg name="rerun_recording_id" default="glim_kimera_artifact_aligned_replay"/>
   <arg name="rate_scale" default="3.0"/>
   <arg name="max_association_diff_sec" default="0.1"/>
+  <arg name="alignment_mode" default="common_glim"/>
   <arg name="image_replay_enable" default="false"/>
   <arg name="image_bag_path"
        default="/workspace/cbs_gtsam4.3/src/datasets/S3E/S3E_Square_1/S3E_Square_1_alpha_ros1.bag"/>
@@ -28,6 +29,7 @@
     <param name="rerun_host" value="$(arg rerun_host)"/>
     <param name="rate_scale" value="$(arg rate_scale)"/>
     <param name="max_association_diff_sec" value="$(arg max_association_diff_sec)"/>
+    <param name="alignment_mode" value="$(arg alignment_mode)"/>
     <param name="draw_ground_truth_static" value="true"/>
     <param name="image_replay_enable" value="$(arg image_replay_enable)"/>
     <param name="image_bag_path" value="$(arg image_bag_path)"/>
