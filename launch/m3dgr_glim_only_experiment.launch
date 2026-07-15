@@ -1,0 +1,117 @@
+<launch>
+  <arg name="bag_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/M3DGR/Wheel-float01/Wheel-float01.bag"/>
+  <arg name="play_bag" default="true"/>
+  <arg name="bag_rate" default="1.0"/>
+  <arg name="bag_start" default="0.0"/>
+  <arg name="bag_duration" default="60.0"/>
+  <arg name="shutdown_on_bag_finish" default="false"/>
+
+  <arg name="m3dgr_livox_input_topic" default="/livox/avia/lidar"/>
+  <arg name="m3dgr_livox_driver" default="livox_ros_driver"/>
+  <arg name="m3dgr_points_topic" default="/m3dgr/avia/points"/>
+  <arg name="m3dgr_points_frame_id" default="livox_avia"/>
+
+  <arg name="glim_config_path"
+       default="/workspace/cbs_gtsam4.3/runs/runtime_configs/config_m3dgr_avia_cpu_odom_only"/>
+  <arg name="glim_input_imu_topic" default="/livox/avia/imu"/>
+  <arg name="glim_input_points_topic" default="/m3dgr/avia/points"/>
+  <arg name="glim_input_image_topic" default=""/>
+  <arg name="glim_ros_spinner_threads" default="4"/>
+  <arg name="glim_timing_enable" default="true"/>
+  <arg name="glim_cbs_odometry_topic" default="/glim/cbs/odometry"/>
+
+  <arg name="enable_cbs_bridge" default="true"/>
+  <arg name="glim_cbs_mode" default="observe_only"/>
+  <arg name="glim_cbs_outgoing_marginal_source" default="direct"/>
+  <arg name="glim_cbs_odom_belief_in_topic" default="/m3dgr/glim_only/disabled_in"/>
+  <arg name="glim_cbs_odom_belief_out_topic" default="/m3dgr/glim_only/disabled_out"/>
+  <arg name="glim_belief_timestamp_tolerance_sec" default="0.12"/>
+  <arg name="cbs_belief_receive_start_delay_sec" default="9999.0"/>
+  <arg name="glim_belief_exchange_window_size" default="25"/>
+  <arg name="glim_cbs_odom_sender_mode" default="time_horizon_window"/>
+  <arg name="cbs_odom_duration_gate_enable" default="true"/>
+  <arg name="cbs_odom_duration_tolerance_sec" default="0.06"/>
+  <arg name="cbs_odom_duration_ratio_min" default="0.5"/>
+  <arg name="cbs_odom_duration_ratio_max" default="2.0"/>
+  <arg name="cbs_odom_horizon_sec" default="0.20"/>
+  <arg name="cbs_odom_horizon_tolerance_sec" default="0.06"/>
+  <arg name="cbs_odom_max_horizon_pairs_per_update" default="25"/>
+  <arg name="cbs_odom_unmatched_retry_max_age_sec" default="5.0"/>
+  <arg name="cbs_odom_unmatched_retry_max_beliefs" default="500"/>
+  <arg name="glim_cbs_k2g_odom_factor_covariance_scale" default="1.0"/>
+  <arg name="cbs_health_aware_enable" default="false"/>
+
+  <arg name="use_kimera_rviz" default="false"/>
+  <arg name="kimera_visualize" default="false"/>
+  <arg name="rerun_visualizer_enable" default="false"/>
+  <arg name="rerun_world_alignment_enable" default="true"/>
+  <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+
+  <node pkg="m3dgr_tools"
+        type="livox_to_pointcloud2.py"
+        name="m3dgr_livox_to_points"
+        output="screen">
+    <param name="input_topic" value="$(arg m3dgr_livox_input_topic)"/>
+    <param name="output_topic" value="$(arg m3dgr_points_topic)"/>
+    <param name="driver" value="$(arg m3dgr_livox_driver)"/>
+    <param name="frame_id" value="$(arg m3dgr_points_frame_id)"/>
+  </node>
+
+  <include file="$(find glim_ros)/launch/glim_rosnode.launch">
+    <arg name="config_path" value="$(arg glim_config_path)"/>
+    <arg name="glim_input_imu_topic" value="$(arg glim_input_imu_topic)"/>
+    <arg name="glim_input_points_topic" value="$(arg glim_input_points_topic)"/>
+    <arg name="glim_input_image_topic" value="$(arg glim_input_image_topic)"/>
+    <arg name="glim_ros_spinner_threads" value="$(arg glim_ros_spinner_threads)"/>
+    <arg name="glim_timing_enable" value="$(arg glim_timing_enable)"/>
+    <arg name="glim_cbs_bridge_enable" value="$(arg enable_cbs_bridge)"/>
+    <arg name="glim_cbs_mode" value="$(arg glim_cbs_mode)"/>
+    <arg name="glim_cbs_outgoing_marginal_source"
+         value="$(arg glim_cbs_outgoing_marginal_source)"/>
+    <arg name="glim_cbs_odom_belief_in_topic"
+         value="$(arg glim_cbs_odom_belief_in_topic)"/>
+    <arg name="glim_cbs_odom_belief_out_topic"
+         value="$(arg glim_cbs_odom_belief_out_topic)"/>
+    <arg name="glim_cbs_odometry_topic" value="$(arg glim_cbs_odometry_topic)"/>
+    <arg name="glim_cbs_belief_timestamp_tolerance_sec"
+         value="$(arg glim_belief_timestamp_tolerance_sec)"/>
+    <arg name="glim_cbs_belief_receive_start_delay_sec"
+         value="$(arg cbs_belief_receive_start_delay_sec)"/>
+    <arg name="glim_cbs_belief_exchange_window_size"
+         value="$(arg glim_belief_exchange_window_size)"/>
+    <arg name="glim_cbs_odom_sender_mode"
+         value="$(arg glim_cbs_odom_sender_mode)"/>
+    <arg name="glim_cbs_odom_duration_gate_enable"
+         value="$(arg cbs_odom_duration_gate_enable)"/>
+    <arg name="glim_cbs_odom_duration_tolerance_sec"
+         value="$(arg cbs_odom_duration_tolerance_sec)"/>
+    <arg name="glim_cbs_odom_duration_ratio_min"
+         value="$(arg cbs_odom_duration_ratio_min)"/>
+    <arg name="glim_cbs_odom_duration_ratio_max"
+         value="$(arg cbs_odom_duration_ratio_max)"/>
+    <arg name="glim_cbs_odom_horizon_sec"
+         value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="glim_cbs_odom_horizon_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+    <arg name="glim_cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg cbs_odom_max_horizon_pairs_per_update)"/>
+    <arg name="glim_cbs_odom_unmatched_retry_max_age_sec"
+         value="$(arg cbs_odom_unmatched_retry_max_age_sec)"/>
+    <arg name="glim_cbs_odom_unmatched_retry_max_beliefs"
+         value="$(arg cbs_odom_unmatched_retry_max_beliefs)"/>
+    <arg name="glim_cbs_k2g_odom_factor_covariance_scale"
+         value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)"/>
+    <arg name="glim_cbs_health_aware_enable"
+         value="$(arg cbs_health_aware_enable)"/>
+    <arg name="glim_cbs_rerun_visualizer_enable" value="false"/>
+  </include>
+
+  <node if="$(arg play_bag)"
+        pkg="rosbag"
+        type="play"
+        name="m3dgr_bag_play"
+        output="screen"
+        required="$(arg shutdown_on_bag_finish)"
+        args="--clock --rate=$(arg bag_rate) --start=$(arg bag_start) --duration=$(arg bag_duration) $(arg bag_path)"/>
+</launch>

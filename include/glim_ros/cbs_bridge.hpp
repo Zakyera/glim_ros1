@@ -85,8 +85,17 @@ class GlimCbsBridge {
   struct ActiveWindowExternalFactor {
     EdgeId edge_id;
     ReceiverEdgeId receiver_edge_id;
+    cbs::AgentId source_agent = 0;
+    size_t source_from_index = 0u;
+    size_t source_to_index = 0u;
     gtsam::Key local_from_key = 0u;
     gtsam::Key local_to_key = 0u;
+    double from_abs_dt = 0.0;
+    double to_abs_dt = 0.0;
+    double inserted_stamp_sec = std::numeric_limits<double>::quiet_NaN();
+    size_t active_update_count = 0u;
+    gtsam::Pose3 measured_from_to;
+    gtsam::Matrix6 covariance = gtsam::Matrix6::Identity();
     gtsam::NonlinearFactor::shared_ptr factor;
     std::optional<gtsam::FactorIndex> factor_index;
   };
@@ -116,14 +125,26 @@ class GlimCbsBridge {
   bool findClosestPoseByStamp(double stamp_sec,
                               size_t* index,
                               double* abs_dt) const;
+  bool findReceiverEdgeForIncoming(const IncomingBelief& incoming,
+                                   size_t* from_index,
+                                   size_t* to_index,
+                                   double* from_abs_dt,
+                                   double* to_abs_dt) const;
   bool isLikelyActivePose(size_t index) const;
   bool shouldRetry(const IncomingBelief& belief) const;
+  bool shouldRetryMatched(const MatchedBelief& belief) const;
   double latestPoseStamp() const;
 
   std::vector<MatchedBelief> consumeIncoming();
+  std::vector<MatchedBelief> consumeDeferredMatchedBeliefs();
   EdgeId edgeId(const MatchedBelief& matched) const;
   ReceiverEdgeId receiverEdgeId(const MatchedBelief& matched) const;
   bool shouldInject(const MatchedBelief& matched);
+  bool shouldDeferForReceiverCovariance(
+      const MatchedBelief& matched,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother)
+      const;
+  void enqueueDeferredMatchedBelief(const MatchedBelief& matched);
   size_t removeExpiredActiveWindowFactors(
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
       const gtsam::Values& new_values,
@@ -137,7 +158,10 @@ class GlimCbsBridge {
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
       const gtsam::Values& new_values,
       gtsam::NonlinearFactor::shared_ptr* factor,
-      double* covariance_trace);
+      double* covariance_trace,
+      const std::string& action,
+      gtsam::Pose3* measured_out = nullptr,
+      gtsam::Matrix6* covariance_out = nullptr);
   bool appendExternalFactor(
       const MatchedBelief& matched,
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
@@ -174,6 +198,8 @@ class GlimCbsBridge {
       const cbs::IncrementalFixedLagBpsamSmoother* covariance_smoother =
           nullptr) const;
   void publishOdometryAndRerun(
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
+  void logActiveWindowFactorDiagnostics(
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
 
   gtsam::Pose3 lookupPose(
@@ -229,6 +255,8 @@ class GlimCbsBridge {
   std::string frame_id_ = "map";
   std::string child_frame_id_ = "glim_imu";
   std::string sender_mode_ = "adjacent_window";
+  std::string receiver_match_mode_ = "nearest_stamp";
+  std::string outgoing_odom_covariance_mode_ = "schur_relative_between";
 
   double smoother_lag_sec_ = 5.0;
   double timestamp_tolerance_sec_ = 0.12;
@@ -237,6 +265,7 @@ class GlimCbsBridge {
   bool receive_gate_reference_set_ = false;
   double unmatched_retry_max_age_sec_ = 5.0;
   size_t unmatched_retry_max_beliefs_ = 500u;
+  bool wait_for_receiver_covariance_linearization_enable_ = false;
   int belief_exchange_window_size_ = 25;
   bool duration_gate_enable_ = false;
   double duration_tolerance_sec_ = 0.06;
@@ -247,9 +276,14 @@ class GlimCbsBridge {
   size_t max_horizon_pairs_per_update_ = 25u;
   double covariance_scale_ = 1.0;
   double relax_factor_ = 0.0;
+  bool active_factor_detail_log_enable_ = false;
+  size_t active_factor_detail_max_rows_per_update_ = 1000u;
   size_t max_trajectory_len_ = 2000u;
-  cbs::health_aware::Params health_aware_params_;
+  cbs::health_aware::Params health_sender_params_;
+  cbs::health_aware::Params health_receiver_params_;
   cbs::health_aware::SenderHealthState sender_health_state_;
+  std::map<cbs::AgentId, cbs::health_aware::RelativeTrustCalibrationState>
+      relative_trust_states_by_source_;
   double last_sender_health_alpha_ = std::numeric_limits<double>::quiet_NaN();
   double last_receiver_nis_nu_ = std::numeric_limits<double>::quiet_NaN();
   double last_receiver_nis_alpha_ = std::numeric_limits<double>::quiet_NaN();
@@ -264,6 +298,7 @@ class GlimCbsBridge {
 
   mutable std::mutex incoming_mutex_;
   std::deque<IncomingBelief> incoming_;
+  std::deque<MatchedBelief> deferred_matched_beliefs_;
   std::set<EdgeId> injected_edges_;
   std::map<ReceiverEdgeId, ActiveWindowExternalFactor>
       active_window_external_factors_;
@@ -301,6 +336,10 @@ class GlimCbsBridge {
   double rerun_last_cbs_publish_odometry_ms_ = 0.0;
   double rerun_last_cbs_publish_outgoing_ms_ = 0.0;
   double rerun_last_cbs_total_ms_ = 0.0;
+  size_t rerun_last_cbs_pending_count_ = 0u;
+  size_t rerun_last_cbs_pending_deferred_count_ = 0u;
+  double rerun_last_cbs_pending_oldest_age_sec_ =
+      std::numeric_limits<double>::quiet_NaN();
 
   class RerunImpl;
   std::unique_ptr<RerunImpl> rerun_;

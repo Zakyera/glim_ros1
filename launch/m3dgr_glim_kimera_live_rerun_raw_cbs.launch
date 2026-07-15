@@ -1,0 +1,210 @@
+<launch>
+  <arg name="bag_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/M3DGR/Dynamic01/Dynamic01.bag"/>
+  <arg name="ground_truth_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/M3DGR/Dynamic01/Dynamic01.txt"/>
+  <arg name="bag_duration" default="60.0"/>
+  <arg name="bag_rate" default="1.0"/>
+  <arg name="bag_start" default="0.0"/>
+  <arg name="shutdown_on_bag_finish" default="false"/>
+
+  <arg name="m3dgr_livox_input_topic" default="/livox/avia/lidar"/>
+  <arg name="m3dgr_livox_driver" default="livox_ros_driver"/>
+  <arg name="m3dgr_points_topic" default="/m3dgr/avia/points"/>
+  <arg name="m3dgr_points_frame_id" default="livox_avia"/>
+  <arg name="glim_input_imu_topic" default="/camera/imu"/>
+  <arg name="glim_input_points_topic" default="/m3dgr/avia/points"/>
+
+  <arg name="enable_cbs_bridge" default="true"/>
+  <arg name="glim_cbs_mode" default="active_window_temporary"/>
+  <arg name="cbs_odom_factor_mode" default="active_window_temporary"/>
+  <arg name="cbs_odom_covariance_mode" default="schur_relative_between"/>
+  <arg name="cbs_belief_receive_start_delay_sec" default="20.0"/>
+  <arg name="glim_cbs_odom_receiver_match_mode" default="duration_aware_edge"/>
+  <arg name="glim_cbs_odom_max_horizon_pairs_per_update" default="25"/>
+  <arg name="kimera_cbs_odom_max_horizon_pairs_per_update" default="6"/>
+  <arg name="glim_cbs_k2g_odom_factor_covariance_scale" default="1.0"/>
+  <arg name="kimera_cbs_l2k_odom_factor_covariance_scale" default="1.0"/>
+  <arg name="glim_cbs_active_factor_detail_log_enable" default="false"/>
+  <arg name="glim_cbs_active_factor_detail_max_rows_per_update" default="1000"/>
+  <arg name="glim_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_out"/>
+  <arg name="glim_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_in"/>
+  <arg name="kimera_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_in"/>
+  <arg name="kimera_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_out"/>
+  <arg name="glim_config_path"
+       default="/workspace/cbs_gtsam4.3/runs/runtime_configs/config_m3dgr_camera_imu_experimental"/>
+  <arg name="kimera_params_folder"
+       default="$(find kimera_vio)/params/M3DGRMonoOriginal"/>
+  <arg name="kimera_input_imu_topic" default="/camera/imu"/>
+  <arg name="kimera_body_frame_id" default="camera_imu_link"/>
+  <arg name="glim_body_frame_id" default="camera_imu_link"/>
+  <arg name="m3dgr_cbs_body_frame_tf_enable" default="false"/>
+  <arg name="m3dgr_kimera_T_glim_x" default="0.039151162"/>
+  <arg name="m3dgr_kimera_T_glim_y" default="0.111984435"/>
+  <arg name="m3dgr_kimera_T_glim_z" default="0.236306953"/>
+  <arg name="m3dgr_kimera_T_glim_qx" default="0.507715982"/>
+  <arg name="m3dgr_kimera_T_glim_qy" default="-0.497277044"/>
+  <arg name="m3dgr_kimera_T_glim_qz" default="0.477055852"/>
+  <arg name="m3dgr_kimera_T_glim_qw" default="0.517066473"/>
+
+  <arg name="use_kimera_rviz" default="false"/>
+  <arg name="kimera_visualize" default="false"/>
+
+  <arg name="rerun_visualizer_enable" default="true"/>
+  <arg name="rerun_world_alignment_enable" default="true"/>
+  <arg name="common_aligned_provisional_start_enable" default="false"/>
+  <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_recording_id"
+       default="m3dgr_dynamic01_glim_kimera_raw_cbs_live"/>
+
+  <arg name="image_topic" default="/camera/color/image_raw/compressed"/>
+  <arg name="image_entity_path" default="video/rgb/image"/>
+  <arg name="image_max_hz" default="5.0"/>
+  <arg name="glim_current_scan_enable" default="true"/>
+  <arg name="glim_local_map_enable" default="false"/>
+  <arg name="rerun_publish_raw_kimera_enable" default="true"/>
+  <arg name="rerun_publish_raw_glim_enable" default="true"/>
+  <arg name="rerun_publish_legacy_aligned_kimera_enable" default="false"/>
+  <arg name="secondary_point_cloud_common_alignment_enable" default="true"/>
+  <arg name="secondary_point_cloud_publish_raw_enable" default="true"/>
+
+  <include file="$(find glim_ros)/launch/m3dgr_glim_kimera_experiment.launch">
+    <arg name="bag_path" value="$(arg bag_path)"/>
+    <arg name="bag_duration" value="$(arg bag_duration)"/>
+    <arg name="bag_rate" value="$(arg bag_rate)"/>
+    <arg name="bag_start" value="$(arg bag_start)"/>
+    <arg name="shutdown_on_bag_finish" value="$(arg shutdown_on_bag_finish)"/>
+    <arg name="m3dgr_livox_input_topic" value="$(arg m3dgr_livox_input_topic)"/>
+    <arg name="m3dgr_livox_driver" value="$(arg m3dgr_livox_driver)"/>
+    <arg name="m3dgr_points_topic" value="$(arg m3dgr_points_topic)"/>
+    <arg name="m3dgr_points_frame_id" value="$(arg m3dgr_points_frame_id)"/>
+    <arg name="glim_config_path" value="$(arg glim_config_path)"/>
+    <arg name="glim_input_imu_topic" value="$(arg glim_input_imu_topic)"/>
+    <arg name="glim_input_points_topic" value="$(arg glim_input_points_topic)"/>
+    <arg name="kimera_params_folder" value="$(arg kimera_params_folder)"/>
+    <arg name="kimera_input_imu_topic" value="$(arg kimera_input_imu_topic)"/>
+    <arg name="kimera_body_frame_id" value="$(arg kimera_body_frame_id)"/>
+    <arg name="glim_body_frame_id" value="$(arg glim_body_frame_id)"/>
+    <arg name="m3dgr_cbs_body_frame_tf_enable"
+         value="$(arg m3dgr_cbs_body_frame_tf_enable)"/>
+    <arg name="m3dgr_kimera_T_glim_x"
+         value="$(arg m3dgr_kimera_T_glim_x)"/>
+    <arg name="m3dgr_kimera_T_glim_y"
+         value="$(arg m3dgr_kimera_T_glim_y)"/>
+    <arg name="m3dgr_kimera_T_glim_z"
+         value="$(arg m3dgr_kimera_T_glim_z)"/>
+    <arg name="m3dgr_kimera_T_glim_qx"
+         value="$(arg m3dgr_kimera_T_glim_qx)"/>
+    <arg name="m3dgr_kimera_T_glim_qy"
+         value="$(arg m3dgr_kimera_T_glim_qy)"/>
+    <arg name="m3dgr_kimera_T_glim_qz"
+         value="$(arg m3dgr_kimera_T_glim_qz)"/>
+    <arg name="m3dgr_kimera_T_glim_qw"
+         value="$(arg m3dgr_kimera_T_glim_qw)"/>
+    <arg name="enable_cbs_bridge" value="$(arg enable_cbs_bridge)"/>
+    <arg name="glim_cbs_mode" value="$(arg glim_cbs_mode)"/>
+    <arg name="cbs_odom_factor_mode" value="$(arg cbs_odom_factor_mode)"/>
+    <arg name="cbs_odom_covariance_mode" value="$(arg cbs_odom_covariance_mode)"/>
+    <arg name="cbs_belief_receive_start_delay_sec"
+         value="$(arg cbs_belief_receive_start_delay_sec)"/>
+    <arg name="glim_cbs_odom_receiver_match_mode"
+         value="$(arg glim_cbs_odom_receiver_match_mode)"/>
+    <arg name="glim_cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg glim_cbs_odom_max_horizon_pairs_per_update)"/>
+    <arg name="kimera_cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg kimera_cbs_odom_max_horizon_pairs_per_update)"/>
+    <arg name="glim_cbs_k2g_odom_factor_covariance_scale"
+         value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)"/>
+    <arg name="kimera_cbs_l2k_odom_factor_covariance_scale"
+         value="$(arg kimera_cbs_l2k_odom_factor_covariance_scale)"/>
+    <arg name="glim_cbs_active_factor_detail_log_enable"
+         value="$(arg glim_cbs_active_factor_detail_log_enable)"/>
+    <arg name="glim_cbs_active_factor_detail_max_rows_per_update"
+         value="$(arg glim_cbs_active_factor_detail_max_rows_per_update)"/>
+    <arg name="glim_cbs_odom_belief_in_topic"
+         value="$(arg glim_cbs_odom_belief_in_topic)"/>
+    <arg name="glim_cbs_odom_belief_out_topic"
+         value="$(arg glim_cbs_odom_belief_out_topic)"/>
+    <arg name="kimera_cbs_odom_belief_in_topic"
+         value="$(arg kimera_cbs_odom_belief_in_topic)"/>
+    <arg name="kimera_cbs_odom_belief_out_topic"
+         value="$(arg kimera_cbs_odom_belief_out_topic)"/>
+    <arg name="use_kimera_rviz" value="$(arg use_kimera_rviz)"/>
+    <arg name="kimera_visualize" value="$(arg kimera_visualize)"/>
+    <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <arg name="rerun_world_alignment_enable"
+         value="$(arg rerun_world_alignment_enable)"/>
+    <arg name="kimera_headless_landmarks_publish_enable" value="true"/>
+    <arg name="kimera_headless_landmarks_max_points" value="3000"/>
+    <arg name="kimera_rerun_scalar_metrics_enable" value="true"/>
+    <arg name="kimera_rerun_geometry_enable" value="false"/>
+    <arg name="glim_cbs_rerun_visualizer_enable" value="true"/>
+    <arg name="glim_cbs_rerun_geometry_enable" value="false"/>
+    <arg name="glim_cbs_rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <arg name="glim_cbs_rerun_host" value="$(arg rerun_host)"/>
+  </include>
+
+  <node if="$(arg rerun_visualizer_enable)"
+        pkg="kimera_vio_ros"
+        type="rerun_topic_visualizer_node"
+        name="rerun_topic_visualizer"
+        output="screen">
+    <param name="rerun_host" value="$(arg rerun_host)"/>
+    <param name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <param name="publish_rate_hz" value="10.0"/>
+    <param name="world_alignment_enable"
+           value="$(arg rerun_world_alignment_enable)"/>
+    <param name="max_trajectory_len" value="10000"/>
+
+    <param name="liorf_odom_topic" value="/glim/cbs/odometry"/>
+    <param name="secondary_entity_prefix" value="glim"/>
+    <param name="secondary_frame_name" value="$(arg glim_body_frame_id)"/>
+    <param name="secondary_uncertainty_scale" value="1.25"/>
+
+    <param name="kimera_odom_topic" value="/kimera_vio_ros/odometry"/>
+    <param name="publish_raw_kimera_enable"
+           value="$(arg rerun_publish_raw_kimera_enable)"/>
+    <param name="publish_secondary_enable"
+           value="$(arg rerun_publish_raw_glim_enable)"/>
+    <param name="publish_aligned_kimera_enable"
+           value="$(arg rerun_publish_legacy_aligned_kimera_enable)"/>
+
+    <param name="liorf_point_clouds_enable" value="true"/>
+    <param name="liorf_current_scan_enable" value="$(arg glim_current_scan_enable)"/>
+    <param name="liorf_local_map_enable" value="$(arg glim_local_map_enable)"/>
+    <param name="liorf_local_map_topic" value="/glim_ros/map"/>
+    <param name="liorf_current_scan_topic" value="/glim_ros/points"/>
+    <param name="secondary_point_cloud_common_alignment_enable"
+           value="$(arg secondary_point_cloud_common_alignment_enable)"/>
+    <param name="secondary_point_cloud_publish_raw_enable"
+           value="$(arg secondary_point_cloud_publish_raw_enable)"/>
+
+    <param name="kimera_landmarks_enable" value="true"/>
+    <param name="kimera_landmarks_topic" value="/kimera_vio_ros/landmarks"/>
+    <param name="kimera_landmarks_max_points" value="3000"/>
+
+    <param name="image_stream_enable" value="true"/>
+    <param name="image_topic" value="$(arg image_topic)"/>
+    <param name="image_entity_path" value="$(arg image_entity_path)"/>
+    <param name="image_max_hz" value="$(arg image_max_hz)"/>
+    <param name="image_queue_size" value="5"/>
+
+    <param name="cbs_metrics_enable" value="true"/>
+    <param name="accumulated_covariance_enable" value="true"/>
+    <param name="lag_scalars_enable" value="true"/>
+
+    <param name="ground_truth_enable" value="true"/>
+    <param name="publish_common_aligned_overlay_enable" value="true"/>
+    <param name="anchor_common_aligned_start_enable" value="false"/>
+    <param name="common_aligned_provisional_start_enable"
+           value="$(arg common_aligned_provisional_start_enable)"/>
+    <param name="freeze_common_aligned_overlay_alignment_enable" value="true"/>
+    <param name="ground_truth_path" value="$(arg ground_truth_path)"/>
+    <param name="ground_truth_max_timestamp_diff_sec" value="0.1"/>
+    <param name="ground_truth_alignment_min_pairs" value="20"/>
+    <param name="ground_truth_alignment_min_path_length_m" value="5.0"/>
+    <param name="ground_truth_window_duration_sec" value="$(arg bag_duration)"/>
+    <param name="odometry_queue_size" value="2000"/>
+    <param name="raw_cbs_dashboard_blueprint_enable" value="true"/>
+  </node>
+</launch>

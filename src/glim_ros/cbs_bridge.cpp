@@ -1,7 +1,9 @@
 #include <glim_ros/cbs_bridge.hpp>
 
 #include <aria_viz/visualizer_rerun.h>
+#include <cbs/utils/relative_pose_covariance.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/linear/GaussianFactor.h>
 #include <gtsam/linear/JointMarginal.h>
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/slam/dataset.h>
@@ -15,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cxxabi.h>
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
@@ -23,6 +26,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
+#include <typeinfo>
+#include <unordered_set>
 #include <utility>
 
 namespace glim {
@@ -93,6 +98,98 @@ std::string makeRerunRecordingId(const std::string& prefix) {
   char buffer[32];
   std::strftime(buffer, sizeof(buffer), "%Y%m%d_%H%M%S", &local_time);
   return prefix + "_" + buffer;
+}
+
+void sanitizeHealthParams(cbs::health_aware::Params* params) {
+  if (!params) {
+    return;
+  }
+  if (params->alpha_max < params->alpha_min) {
+    std::swap(params->alpha_min, params->alpha_max);
+  }
+  params->warmup_samples = std::max(1, params->warmup_samples);
+  params->relative_trust_warmup_samples =
+      std::max(1, params->relative_trust_warmup_samples);
+  params->relative_trust_min_weight =
+      std::max(0.0, params->relative_trust_min_weight);
+  params->relative_trust_max_weight =
+      std::max(params->relative_trust_min_weight,
+               params->relative_trust_max_weight);
+  params->relative_trust_deadband =
+      std::max(0.0, params->relative_trust_deadband);
+}
+
+void readHealthParamGroup(ros::NodeHandle& private_nh,
+                          const std::string& prefix,
+                          cbs::health_aware::Params* params) {
+  if (!params) {
+    return;
+  }
+  private_nh.param<double>(prefix + "_alpha_min",
+                           params->alpha_min,
+                           params->alpha_min);
+  private_nh.param<double>(prefix + "_alpha_max",
+                           params->alpha_max,
+                           params->alpha_max);
+  private_nh.param<double>(prefix + "_alpha_cons_max",
+                           params->alpha_cons_max,
+                           params->alpha_cons_max);
+  private_nh.param<double>(prefix + "_chi2_threshold",
+                           params->chi2_threshold,
+                           params->chi2_threshold);
+  private_nh.param<double>(prefix + "_beta_receiver_cov",
+                           params->beta_receiver_cov,
+                           params->beta_receiver_cov);
+  private_nh.param<bool>(prefix + "_relative_trust_enable",
+                         params->relative_trust_enable,
+                         params->relative_trust_enable);
+  private_nh.param<bool>(prefix + "_relative_trust_calibrated_enable",
+                         params->relative_trust_calibrated_enable,
+                         params->relative_trust_calibrated_enable);
+  private_nh.param<double>(prefix + "_relative_trust_kappa",
+                           params->relative_trust_kappa,
+                           params->relative_trust_kappa);
+  private_nh.param<double>(prefix + "_relative_trust_min_weight",
+                           params->relative_trust_min_weight,
+                           params->relative_trust_min_weight);
+  private_nh.param<double>(prefix + "_relative_trust_max_weight",
+                           params->relative_trust_max_weight,
+                           params->relative_trust_max_weight);
+  private_nh.param<double>(prefix + "_relative_trust_deadband",
+                           params->relative_trust_deadband,
+                           params->relative_trust_deadband);
+  private_nh.param<int>(prefix + "_relative_trust_warmup_samples",
+                        params->relative_trust_warmup_samples,
+                        params->relative_trust_warmup_samples);
+  private_nh.param<double>(prefix + "_w_logdet",
+                           params->w_logdet,
+                           params->w_logdet);
+  private_nh.param<double>(prefix + "_w_lambda",
+                           params->w_lambda,
+                           params->w_lambda);
+  private_nh.param<double>(prefix + "_w_growth",
+                           params->w_growth,
+                           params->w_growth);
+  private_nh.param<double>(prefix + "_kappa",
+                           params->kappa,
+                           params->kappa);
+  private_nh.param<int>(prefix + "_warmup_samples",
+                        params->warmup_samples,
+                        params->warmup_samples);
+  private_nh.param<double>(prefix + "_rot_sigma0_rad",
+                           params->rot_sigma0_rad,
+                           params->rot_sigma0_rad);
+  private_nh.param<double>(prefix + "_trans_sigma0_m",
+                           params->trans_sigma0_m,
+                           params->trans_sigma0_m);
+  private_nh.param<double>(prefix + "_floor_rot_sigma_rad",
+                           params->floor_rot_sigma_rad,
+                           params->floor_rot_sigma_rad);
+  private_nh.param<double>(prefix + "_floor_trans_sigma_m",
+                           params->floor_trans_sigma_m,
+                           params->floor_trans_sigma_m);
+  private_nh.param<double>(prefix + "_eps", params->eps, params->eps);
+  sanitizeHealthParams(params);
 }
 
 bool finitePose(const gtsam::Pose3& pose) {
@@ -175,6 +272,40 @@ std::string poseKeyToken(gtsam::Key key) {
   return std::to_string(key);
 }
 
+std::string csvSafeToken(std::string token) {
+  for (char& ch : token) {
+    if (ch == ',') {
+      ch = ';';
+    } else if (ch == '\n' || ch == '\r') {
+      ch = ' ';
+    }
+  }
+  return token;
+}
+
+std::string demangledTypeName(const std::type_info& type_info) {
+  int status = 0;
+  char* demangled =
+      abi::__cxa_demangle(type_info.name(), nullptr, nullptr, &status);
+  std::string name =
+      status == 0 && demangled != nullptr ? demangled : type_info.name();
+  std::free(demangled);
+  return csvSafeToken(name);
+}
+
+std::string factorKeysToken(const gtsam::NonlinearFactor& factor) {
+  std::ostringstream stream;
+  bool first = true;
+  for (const gtsam::Key key : factor.keys()) {
+    if (!first) {
+      stream << "|";
+    }
+    stream << poseKeyToken(key);
+    first = false;
+  }
+  return stream.str();
+}
+
 void logHealthAwareSenderRow(
     cbs::AgentId sender_agent,
     cbs::AgentId receiver_agent,
@@ -223,7 +354,234 @@ void logHealthAwareNisRow(
                   << result.nu << ","
                   << result.chi2 << ","
                   << result.alpha_cons << ","
-                  << result.final_trace);
+                  << result.final_trace << ","
+                  << result.raw_alpha_cons << ","
+                  << (result.relative_trust_enabled ? 1 : 0) << ","
+                  << result.relative_trust_status << ","
+                  << result.sender_uncertainty << ","
+                  << result.receiver_uncertainty << ","
+                  << result.trust_balance << ","
+                  << result.trust_weight << ","
+                  << (result.relative_trust_calibrated ? 1 : 0) << ","
+                  << result.sender_uncertainty_baseline << ","
+                  << result.receiver_uncertainty_baseline << ","
+                  << result.sender_uncertainty_growth << ","
+                  << result.receiver_uncertainty_growth);
+}
+
+void logReceiverCovarianceRow(cbs::AgentId receiver_agent,
+                              cbs::AgentId source_agent,
+                              gtsam::Key from_pose_key,
+                              gtsam::Key to_pose_key,
+                              bool from_in_new_values,
+                              bool to_in_new_values,
+                              bool from_in_linearization,
+                              bool to_in_linearization,
+                              bool joint_info_attempted,
+                              bool joint_info_ok,
+                              bool conditional_covariance_ok,
+                              const std::string& status) {
+  ROS_INFO_STREAM("GLIM_CBS_RECEIVER_COVARIANCE_ROW,"
+                  << directionToken(source_agent, receiver_agent) << ","
+                  << agentToken(receiver_agent) << ","
+                  << agentToken(source_agent) << ","
+                  << poseKeyToken(from_pose_key) << ","
+                  << poseKeyToken(to_pose_key) << ","
+                  << (from_in_new_values ? 1 : 0) << ","
+                  << (to_in_new_values ? 1 : 0) << ","
+                  << (from_in_linearization ? 1 : 0) << ","
+                  << (to_in_linearization ? 1 : 0) << ","
+                  << (joint_info_attempted ? 1 : 0) << ","
+                  << (joint_info_ok ? 1 : 0) << ","
+                  << (conditional_covariance_ok ? 1 : 0) << ","
+                  << status);
+}
+
+double covarianceNis(const gtsam::Matrix6& covariance,
+                     const gtsam::Vector6& residual) {
+  if (!covariance.allFinite() || !residual.allFinite()) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  const gtsam::Matrix6 symmetric_covariance =
+      0.5 * (covariance + covariance.transpose());
+  Eigen::LDLT<gtsam::Matrix6> ldlt(symmetric_covariance);
+  if (ldlt.info() != Eigen::Success) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  const gtsam::Vector6 solved = ldlt.solve(residual);
+  if (ldlt.info() != Eigen::Success || !solved.allFinite()) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  return residual.dot(solved);
+}
+
+bool valuesContainFactorKeys(const gtsam::Values& values,
+                             const gtsam::NonlinearFactor& factor) {
+  for (const gtsam::Key key : factor.keys()) {
+    if (!values.exists(key)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool factorTouchesKey(const gtsam::NonlinearFactor& factor, gtsam::Key key) {
+  const auto keys = factor.keys();
+  return std::find(keys.begin(), keys.end(), key) != keys.end();
+}
+
+double factorErrorOrNan(const gtsam::NonlinearFactor& factor,
+                        const gtsam::Values& values) {
+  if (!valuesContainFactorKeys(values, factor)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  try {
+    const double error = factor.error(values);
+    return std::isfinite(error) ? error
+                                : std::numeric_limits<double>::quiet_NaN();
+  } catch (const std::exception&) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+}
+
+double factorPoseHessianFrobeniusOrNan(const gtsam::NonlinearFactor& factor,
+                                       const gtsam::Values& values,
+                                       gtsam::Key key_a,
+                                       gtsam::Key key_b) {
+  if (!valuesContainFactorKeys(values, factor)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  try {
+    const gtsam::GaussianFactor::shared_ptr linearized =
+        factor.linearize(values);
+    if (!linearized) {
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+    const auto blocks = linearized->hessianBlockDiagonal();
+    double squared_norm_sum = 0.0;
+    bool found = false;
+    const auto add_block = [&](gtsam::Key key) {
+      const auto it = blocks.find(key);
+      if (it != blocks.end() && it->second.allFinite()) {
+        squared_norm_sum += it->second.squaredNorm();
+        found = true;
+      }
+    };
+    add_block(key_a);
+    if (key_b != key_a) {
+      add_block(key_b);
+    }
+    return found ? std::sqrt(squared_norm_sum)
+                 : std::numeric_limits<double>::quiet_NaN();
+  } catch (const std::exception&) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+}
+
+struct FactorInfluenceSummary {
+  size_t count = 0u;
+  size_t error_count = 0u;
+  double error_sum = 0.0;
+  size_t hessian_count = 0u;
+  double hessian_frobenius_sum = 0.0;
+
+  void add(double error, double hessian_frobenius) {
+    ++count;
+    if (std::isfinite(error)) {
+      ++error_count;
+      error_sum += error;
+    }
+    if (std::isfinite(hessian_frobenius)) {
+      ++hessian_count;
+      hessian_frobenius_sum += hessian_frobenius;
+    }
+  }
+};
+
+void logOdomPreinjectionResidualRow(cbs::AgentId receiver_agent,
+                                    cbs::AgentId source_agent,
+                                    gtsam::Key from_pose_key,
+                                    gtsam::Key to_pose_key,
+                                    const gtsam::Pose3& measured_from_to,
+                                    const gtsam::Matrix6& covariance,
+                                    const gtsam::Pose3& receiver_from_pose,
+                                    const gtsam::Pose3& receiver_to_pose,
+                                    const std::string& receiver_pose_source,
+                                    const std::string& action) {
+  constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+  const gtsam::Pose3 receiver_from_to =
+      receiver_from_pose.between(receiver_to_pose);
+  const gtsam::Vector6 residual = gtsam::traits<gtsam::Pose3>::Logmap(
+      measured_from_to.inverse().compose(receiver_from_to));
+  const double yaw_error =
+      std::remainder(receiver_from_to.rotation().yaw() -
+                         measured_from_to.rotation().yaw(),
+                     2.0 * 3.14159265358979323846);
+  const double nis = covarianceNis(covariance, residual);
+  const double whitened_norm =
+      std::isfinite(nis) && nis >= 0.0
+          ? std::sqrt(nis)
+          : std::numeric_limits<double>::quiet_NaN();
+
+  ROS_INFO_STREAM("CBS_ODOM_PREINJECTION_RESIDUAL_ROW,"
+                  << directionToken(source_agent, receiver_agent) << ","
+                  << agentToken(receiver_agent) << ","
+                  << agentToken(source_agent) << ","
+                  << poseKeyToken(from_pose_key) << ","
+                  << poseKeyToken(to_pose_key) << ","
+                  << action << "," << receiver_pose_source << ","
+                  << residual.norm() << "," << residual.head(3).norm() << ","
+                  << residual.tail(3).norm() << "," << yaw_error << ","
+                  << yaw_error * kRadToDeg << "," << covariance.trace() << ","
+                  << whitened_norm << "," << nis);
+}
+
+void logOdomFactorCovarianceRow(cbs::AgentId receiver_agent,
+                                cbs::AgentId source_agent,
+                                gtsam::Key from_pose_key,
+                                gtsam::Key to_pose_key,
+                                const gtsam::Matrix6& covariance,
+                                const std::string& action) {
+  const auto diag = covariance.diagonal();
+  const double rot_trace = diag.segment(0, 3).sum();
+  const double trans_trace = diag.segment(3, 3).sum();
+  const double asym_frobenius = (covariance - covariance.transpose()).norm();
+  const double cov_frobenius = covariance.norm();
+  const double asym_relative =
+      cov_frobenius > 0.0 ? asym_frobenius / cov_frobenius : asym_frobenius;
+
+  double min_eigenvalue = std::numeric_limits<double>::quiet_NaN();
+  double max_eigenvalue = std::numeric_limits<double>::quiet_NaN();
+  double condition = std::numeric_limits<double>::quiet_NaN();
+  if (covariance.allFinite()) {
+    const gtsam::Matrix6 symmetric_covariance =
+        0.5 * (covariance + covariance.transpose());
+    Eigen::SelfAdjointEigenSolver<gtsam::Matrix6> solver(
+        symmetric_covariance, Eigen::EigenvaluesOnly);
+    if (solver.info() == Eigen::Success && solver.eigenvalues().allFinite()) {
+      min_eigenvalue = solver.eigenvalues().minCoeff();
+      max_eigenvalue = solver.eigenvalues().maxCoeff();
+      const double min_abs_eigenvalue =
+          solver.eigenvalues().cwiseAbs().minCoeff();
+      if (min_abs_eigenvalue > 0.0) {
+        condition =
+            solver.eigenvalues().cwiseAbs().maxCoeff() / min_abs_eigenvalue;
+      }
+    }
+  }
+
+  ROS_INFO_STREAM("CBS_ODOM_FACTOR_COVARIANCE_ROW,"
+                  << directionToken(source_agent, receiver_agent) << ","
+                  << agentToken(receiver_agent) << ","
+                  << agentToken(source_agent) << ","
+                  << poseKeyToken(from_pose_key) << ","
+                  << poseKeyToken(to_pose_key) << "," << action << ","
+                  << covariance.trace() << "," << rot_trace << ","
+                  << trans_trace << "," << diag(0) << "," << diag(1) << ","
+                  << diag(2) << "," << diag(3) << "," << diag(4) << ","
+                  << diag(5) << "," << min_eigenvalue << ","
+                  << max_eigenvalue << "," << condition << ","
+                  << asym_frobenius << "," << asym_relative);
 }
 
 }  // namespace
@@ -255,10 +613,14 @@ GlimCbsBridge::GlimCbsBridge(ros::NodeHandle& private_nh) : nh_(private_nh) {
   bpsam_params.cbs_odom_factor_mode = bpsamModeForGlimMode(mode_);
   bpsam_params.use_temporary_cbs_linear_factors =
       mode_ == Mode::TemporaryLinear;
+  bpsam_params.outgoing_odom_covariance_mode =
+      outgoing_odom_covariance_mode_;
   bpsam_params.temporary_linear_already_applied_gate_enable = true;
   bpsam_params.gbp_update_params.enable_soft_reset = true;
   bpsam_params.gbp_update_params.d_reset = 0.1;
-  bpsam_params.health_aware_params = health_aware_params_;
+  bpsam_params.health_aware_params = health_receiver_params_;
+  bpsam_params.health_aware_receiver_params = health_receiver_params_;
+  bpsam_params.has_health_aware_receiver_params = true;
   sidecar_ = std::make_unique<cbs::IncrementalFixedLagBpsamSmoother>(
       smoother_lag_sec_, bpsam_params);
 
@@ -292,12 +654,14 @@ GlimCbsBridge::GlimCbsBridge(ros::NodeHandle& private_nh) : nh_(private_nh) {
                   << ", in='" << belief_in_topic_ << "', out='"
                   << belief_out_topic_ << "', odom='" << odometry_topic_
                   << "', sender_mode='" << sender_mode_
+                  << "', outgoing_odom_covariance_mode='"
+                  << outgoing_odom_covariance_mode_
                   << "', health_aware="
-                  << (health_aware_params_.enable ? "enabled" : "disabled")
+                  << (health_sender_params_.enable ? "enabled" : "disabled")
                   << ", health_sender="
-                  << (health_aware_params_.sender_enable ? "on" : "off")
+                  << (health_sender_params_.sender_enable ? "on" : "off")
                   << ", health_receiver_nis="
-                  << (health_aware_params_.receiver_nis_enable ? "on" : "off")
+                  << (health_receiver_params_.receiver_nis_enable ? "on" : "off")
                   << ".");
 }
 
@@ -368,6 +732,12 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
       "glim_cbs_child_frame_id", child_frame_id_, child_frame_id_);
   private_nh.param<std::string>(
       "glim_cbs_odom_sender_mode", sender_mode_, sender_mode_);
+  private_nh.param<std::string>("glim_cbs_odom_receiver_match_mode",
+                                receiver_match_mode_,
+                                receiver_match_mode_);
+  private_nh.param<std::string>("glim_cbs_odom_covariance_mode",
+                                outgoing_odom_covariance_mode_,
+                                outgoing_odom_covariance_mode_);
 
   try {
     Config config(GlobalConfig::get_config_path("config_odometry"));
@@ -393,6 +763,10 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
                         retry_max_beliefs);
   unmatched_retry_max_beliefs_ =
       retry_max_beliefs > 0 ? static_cast<size_t>(retry_max_beliefs) : 0u;
+  private_nh.param<bool>(
+      "glim_cbs_wait_for_receiver_covariance_linearization_enable",
+      wait_for_receiver_covariance_linearization_enable_,
+      wait_for_receiver_covariance_linearization_enable_);
   private_nh.param<int>("glim_cbs_belief_exchange_window_size",
                         belief_exchange_window_size_,
                         belief_exchange_window_size_);
@@ -424,84 +798,35 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
                            covariance_scale_);
   private_nh.param<double>(
       "glim_cbs_odom_relax_factor", relax_factor_, relax_factor_);
-  private_nh.param<bool>(
-      "glim_cbs_health_aware_enable",
-      health_aware_params_.enable,
-      health_aware_params_.enable);
-  private_nh.param<bool>(
-      "glim_cbs_health_sender_enable",
-      health_aware_params_.sender_enable,
-      health_aware_params_.sender_enable);
-  private_nh.param<bool>(
-      "glim_cbs_health_receiver_nis_enable",
-      health_aware_params_.receiver_nis_enable,
-      health_aware_params_.receiver_nis_enable);
-  private_nh.param<double>(
-      "glim_cbs_health_alpha_min",
-      health_aware_params_.alpha_min,
-      health_aware_params_.alpha_min);
-  private_nh.param<double>(
-      "glim_cbs_health_alpha_max",
-      health_aware_params_.alpha_max,
-      health_aware_params_.alpha_max);
-  if (health_aware_params_.alpha_max < health_aware_params_.alpha_min) {
-    std::swap(health_aware_params_.alpha_min,
-              health_aware_params_.alpha_max);
-  }
-  private_nh.param<double>(
-      "glim_cbs_health_alpha_cons_max",
-      health_aware_params_.alpha_cons_max,
-      health_aware_params_.alpha_cons_max);
-  private_nh.param<double>(
-      "glim_cbs_health_chi2_threshold",
-      health_aware_params_.chi2_threshold,
-      health_aware_params_.chi2_threshold);
-  private_nh.param<double>(
-      "glim_cbs_health_beta_receiver_cov",
-      health_aware_params_.beta_receiver_cov,
-      health_aware_params_.beta_receiver_cov);
-  private_nh.param<double>(
-      "glim_cbs_health_w_logdet",
-      health_aware_params_.w_logdet,
-      health_aware_params_.w_logdet);
-  private_nh.param<double>(
-      "glim_cbs_health_w_lambda",
-      health_aware_params_.w_lambda,
-      health_aware_params_.w_lambda);
-  private_nh.param<double>(
-      "glim_cbs_health_w_growth",
-      health_aware_params_.w_growth,
-      health_aware_params_.w_growth);
-  private_nh.param<double>(
-      "glim_cbs_health_kappa",
-      health_aware_params_.kappa,
-      health_aware_params_.kappa);
-  private_nh.param<int>(
-      "glim_cbs_health_warmup_samples",
-      health_aware_params_.warmup_samples,
-      health_aware_params_.warmup_samples);
-  health_aware_params_.warmup_samples =
-      std::max(1, health_aware_params_.warmup_samples);
-  private_nh.param<double>(
-      "glim_cbs_health_rot_sigma0_rad",
-      health_aware_params_.rot_sigma0_rad,
-      health_aware_params_.rot_sigma0_rad);
-  private_nh.param<double>(
-      "glim_cbs_health_trans_sigma0_m",
-      health_aware_params_.trans_sigma0_m,
-      health_aware_params_.trans_sigma0_m);
-  private_nh.param<double>(
-      "glim_cbs_health_floor_rot_sigma_rad",
-      health_aware_params_.floor_rot_sigma_rad,
-      health_aware_params_.floor_rot_sigma_rad);
-  private_nh.param<double>(
-      "glim_cbs_health_floor_trans_sigma_m",
-      health_aware_params_.floor_trans_sigma_m,
-      health_aware_params_.floor_trans_sigma_m);
-  private_nh.param<double>(
-      "glim_cbs_health_eps",
-      health_aware_params_.eps,
-      health_aware_params_.eps);
+  private_nh.param<bool>("glim_cbs_active_factor_detail_log_enable",
+                         active_factor_detail_log_enable_,
+                         active_factor_detail_log_enable_);
+  int active_factor_detail_max_rows =
+      static_cast<int>(active_factor_detail_max_rows_per_update_);
+  private_nh.param<int>("glim_cbs_active_factor_detail_max_rows_per_update",
+                        active_factor_detail_max_rows,
+                        active_factor_detail_max_rows);
+  active_factor_detail_max_rows_per_update_ =
+      active_factor_detail_max_rows > 0
+          ? static_cast<size_t>(active_factor_detail_max_rows)
+          : 0u;
+  cbs::health_aware::Params common_health_params;
+  private_nh.param<bool>("glim_cbs_health_aware_enable",
+                         common_health_params.enable,
+                         common_health_params.enable);
+  private_nh.param<bool>("glim_cbs_health_sender_enable",
+                         common_health_params.sender_enable,
+                         common_health_params.sender_enable);
+  private_nh.param<bool>("glim_cbs_health_receiver_nis_enable",
+                         common_health_params.receiver_nis_enable,
+                         common_health_params.receiver_nis_enable);
+  readHealthParamGroup(private_nh, "glim_cbs_health", &common_health_params);
+  health_sender_params_ = common_health_params;
+  health_receiver_params_ = common_health_params;
+  readHealthParamGroup(
+      private_nh, "glim_cbs_sender_health", &health_sender_params_);
+  readHealthParamGroup(
+      private_nh, "glim_cbs_receiver_health", &health_receiver_params_);
   int max_trajectory_len = static_cast<int>(max_trajectory_len_);
   private_nh.param<int>(
       "glim_cbs_rerun_max_trajectory_len", max_trajectory_len, max_trajectory_len);
@@ -570,6 +895,13 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
                     << sender_mode_
                     << "'; falling back to adjacent_window.");
     sender_mode_ = "adjacent_window";
+  }
+  if (receiver_match_mode_ != "nearest_stamp" &&
+      receiver_match_mode_ != "duration_aware_edge") {
+    ROS_WARN_STREAM("Invalid glim_cbs_odom_receiver_match_mode='"
+                    << receiver_match_mode_
+                    << "'; falling back to nearest_stamp.");
+    receiver_match_mode_ = "nearest_stamp";
   }
   if (sender_mode_ == "time_horizon_window" &&
       outgoing_marginal_source_ == OutgoingMarginalSource::SidecarBatch) {
@@ -718,12 +1050,17 @@ void GlimCbsBridge::onSmootherUpdate(
       timing ? timing_elapsed_ms(sidecar_start) : 0.0;
 
   const auto consume_start = TimingClock::now();
-  const std::vector<MatchedBelief> matched_beliefs = consumeIncoming();
+  std::vector<MatchedBelief> matched_beliefs = consumeDeferredMatchedBeliefs();
+  std::vector<MatchedBelief> newly_matched_beliefs = consumeIncoming();
+  matched_beliefs.insert(matched_beliefs.end(),
+                         newly_matched_beliefs.begin(),
+                         newly_matched_beliefs.end());
   const double consume_incoming_ms =
       timing ? timing_elapsed_ms(consume_start) : 0.0;
   size_t injected = 0u;
   size_t duplicates = 0u;
   size_t rejected = 0u;
+  size_t deferred = 0u;
 
   const auto inject_loop_start = TimingClock::now();
   if (mode_ == Mode::ActiveWindowTemporary) {
@@ -777,6 +1114,26 @@ void GlimCbsBridge::onSmootherUpdate(
     }
 
     for (const auto& matched : selected_beliefs) {
+      if (shouldDeferForReceiverCovariance(matched, smoother)) {
+        if (shouldRetryMatched(matched)) {
+          enqueueDeferredMatchedBelief(matched);
+          ++deferred;
+          ROS_INFO_STREAM(
+              "GLIM_CBS_ODOM_INJECT_ROW,"
+              << poseToken(matched.incoming.source_agent,
+                           matched.incoming.from_pose_index)
+              << "->"
+              << poseToken(matched.incoming.source_agent,
+                           matched.incoming.to_pose_index)
+              << "," << poseToken(self_agent_id_, matched.local_from_index)
+              << "->" << poseToken(self_agent_id_, matched.local_to_index)
+              << "," << matched.from_abs_dt << "," << matched.to_abs_dt
+              << ",nan,deferred_wait_linearization");
+        } else {
+          ++rejected;
+        }
+        continue;
+      }
       const bool accepted = appendActiveWindowTemporaryFactor(
           matched, smoother, new_values, &new_factors, factors_to_remove);
       if (accepted) {
@@ -795,6 +1152,26 @@ void GlimCbsBridge::onSmootherUpdate(
           ++duplicates;
         }
         drawRerunBeliefDebug(matched, smoother, new_values);
+        continue;
+      }
+      if (shouldDeferForReceiverCovariance(matched, smoother)) {
+        if (shouldRetryMatched(matched)) {
+          enqueueDeferredMatchedBelief(matched);
+          ++deferred;
+          ROS_INFO_STREAM(
+              "GLIM_CBS_ODOM_INJECT_ROW,"
+              << poseToken(matched.incoming.source_agent,
+                           matched.incoming.from_pose_index)
+              << "->"
+              << poseToken(matched.incoming.source_agent,
+                           matched.incoming.to_pose_index)
+              << "," << poseToken(self_agent_id_, matched.local_from_index)
+              << "->" << poseToken(self_agent_id_, matched.local_to_index)
+              << "," << matched.from_abs_dt << "," << matched.to_abs_dt
+              << ",nan,deferred_wait_linearization");
+        } else {
+          ++rejected;
+        }
         continue;
       }
       bool accepted = false;
@@ -839,13 +1216,17 @@ void GlimCbsBridge::onSmootherUpdate(
       }
     }
   }
+  rerun_last_cbs_pending_count_ = pending_count;
+  rerun_last_cbs_pending_deferred_count_ = deferred_matched_beliefs_.size();
+  rerun_last_cbs_pending_oldest_age_sec_ = pending_oldest_age_sec;
 
   ROS_INFO_STREAM_THROTTLE(
       1.0,
       "GLIM CBS incoming flow: matched="
           << matched_beliefs.size() << " injected=" << injected
           << " duplicate=" << duplicates << " rejected=" << rejected
-          << " pending=" << pending_count);
+          << " deferred=" << deferred << " pending=" << pending_count
+          << " pending_deferred=" << deferred_matched_beliefs_.size());
   if (timing) {
     ROS_INFO_STREAM(
         "GLIM_CBS_TIMING_ROW,on_smoother_update,"
@@ -879,6 +1260,7 @@ void GlimCbsBridge::onSmootherUpdateFinish(
   publishOdometryAndRerun(smoother);
   const double publish_odom_ms =
       timing ? timing_elapsed_ms(publish_odom_start) : 0.0;
+  logActiveWindowFactorDiagnostics(smoother);
   const ros::Time stamp =
       has_last_pose_key_
           ? ros::Time(pose_timestamps_sec_.at(poseIndex(last_pose_key_)))
@@ -954,6 +1336,129 @@ bool GlimCbsBridge::findClosestPoseByStamp(double stamp_sec,
   return true;
 }
 
+bool GlimCbsBridge::findReceiverEdgeForIncoming(
+    const IncomingBelief& incoming,
+    size_t* from_index,
+    size_t* to_index,
+    double* from_abs_dt,
+    double* to_abs_dt) const {
+  if (receiver_match_mode_ != "duration_aware_edge") {
+    size_t nearest_from = 0u;
+    size_t nearest_to = 0u;
+    double nearest_from_dt = std::numeric_limits<double>::quiet_NaN();
+    double nearest_to_dt = std::numeric_limits<double>::quiet_NaN();
+    const bool from_matched = findClosestPoseByStamp(
+        incoming.from_stamp_sec, &nearest_from, &nearest_from_dt);
+    const bool to_matched = findClosestPoseByStamp(
+        incoming.to_stamp_sec, &nearest_to, &nearest_to_dt);
+    if (!from_matched || !to_matched || nearest_from == nearest_to ||
+        !isLikelyActivePose(nearest_from) || !isLikelyActivePose(nearest_to)) {
+      return false;
+    }
+    if (from_index) {
+      *from_index = nearest_from;
+    }
+    if (to_index) {
+      *to_index = nearest_to;
+    }
+    if (from_abs_dt) {
+      *from_abs_dt = nearest_from_dt;
+    }
+    if (to_abs_dt) {
+      *to_abs_dt = nearest_to_dt;
+    }
+    return true;
+  }
+
+  const double sender_dt = incoming.to_stamp_sec - incoming.from_stamp_sec;
+  if (!std::isfinite(sender_dt) || sender_dt <= 0.0 ||
+      pose_timestamps_sec_.size() < 2u) {
+    return false;
+  }
+
+  const double latest_stamp = latestPoseStamp();
+  if (!std::isfinite(latest_stamp)) {
+    return false;
+  }
+  const double active_cutoff =
+      latest_stamp - smoother_lag_sec_ - timestamp_tolerance_sec_;
+
+  std::vector<std::pair<size_t, double>> from_candidates;
+  std::vector<std::pair<size_t, double>> to_candidates;
+  from_candidates.reserve(4u);
+  to_candidates.reserve(4u);
+  for (size_t i = 0u; i < pose_timestamps_sec_.size(); ++i) {
+    const double stamp = pose_timestamps_sec_[i];
+    if (!std::isfinite(stamp) || stamp <= 0.0 || stamp < active_cutoff) {
+      continue;
+    }
+    const double candidate_from_dt = std::abs(stamp - incoming.from_stamp_sec);
+    if (std::isfinite(candidate_from_dt) &&
+        candidate_from_dt <= timestamp_tolerance_sec_) {
+      from_candidates.emplace_back(i, candidate_from_dt);
+    }
+    const double candidate_to_dt = std::abs(stamp - incoming.to_stamp_sec);
+    if (std::isfinite(candidate_to_dt) &&
+        candidate_to_dt <= timestamp_tolerance_sec_) {
+      to_candidates.emplace_back(i, candidate_to_dt);
+    }
+  }
+  if (from_candidates.empty() || to_candidates.empty()) {
+    return false;
+  }
+
+  size_t best_from = 0u;
+  size_t best_to = 0u;
+  double best_from_dt = std::numeric_limits<double>::quiet_NaN();
+  double best_to_dt = std::numeric_limits<double>::quiet_NaN();
+  double best_duration_error = std::numeric_limits<double>::infinity();
+  double best_endpoint_error = std::numeric_limits<double>::infinity();
+
+  for (const auto& [candidate_from, candidate_from_dt] : from_candidates) {
+    const double receiver_from_stamp = pose_timestamps_sec_[candidate_from];
+    for (const auto& [candidate_to, candidate_to_dt] : to_candidates) {
+      if (candidate_to <= candidate_from) {
+        continue;
+      }
+      const double receiver_to_stamp = pose_timestamps_sec_[candidate_to];
+      const double receiver_dt = receiver_to_stamp - receiver_from_stamp;
+      if (!std::isfinite(receiver_dt) || receiver_dt <= 0.0) {
+        continue;
+      }
+
+      const double duration_error = std::abs(sender_dt - receiver_dt);
+      const double endpoint_error = candidate_from_dt + candidate_to_dt;
+      if (duration_error < best_duration_error ||
+          (duration_error == best_duration_error &&
+           endpoint_error < best_endpoint_error)) {
+        best_duration_error = duration_error;
+        best_endpoint_error = endpoint_error;
+        best_from = candidate_from;
+        best_to = candidate_to;
+        best_from_dt = candidate_from_dt;
+        best_to_dt = candidate_to_dt;
+      }
+    }
+  }
+
+  if (!std::isfinite(best_duration_error)) {
+    return false;
+  }
+  if (from_index) {
+    *from_index = best_from;
+  }
+  if (to_index) {
+    *to_index = best_to;
+  }
+  if (from_abs_dt) {
+    *from_abs_dt = best_from_dt;
+  }
+  if (to_abs_dt) {
+    *to_abs_dt = best_to_dt;
+  }
+  return true;
+}
+
 bool GlimCbsBridge::isLikelyActivePose(size_t index) const {
   if (index >= pose_timestamps_sec_.size()) {
     return false;
@@ -982,6 +1487,17 @@ bool GlimCbsBridge::shouldRetry(const IncomingBelief& belief) const {
   return latest_stamp - belief_stamp <= unmatched_retry_max_age_sec_;
 }
 
+bool GlimCbsBridge::shouldRetryMatched(const MatchedBelief& belief) const {
+  if (unmatched_retry_max_beliefs_ == 0u || pose_timestamps_sec_.empty()) {
+    return false;
+  }
+  if (!isLikelyActivePose(belief.local_from_index) ||
+      !isLikelyActivePose(belief.local_to_index)) {
+    return false;
+  }
+  return shouldRetry(belief.incoming);
+}
+
 double GlimCbsBridge::latestPoseStamp() const {
   for (auto it = pose_timestamps_sec_.rbegin();
        it != pose_timestamps_sec_.rend();
@@ -991,6 +1507,44 @@ double GlimCbsBridge::latestPoseStamp() const {
     }
   }
   return std::numeric_limits<double>::quiet_NaN();
+}
+
+std::vector<GlimCbsBridge::MatchedBelief>
+GlimCbsBridge::consumeDeferredMatchedBeliefs() {
+  if (deferred_matched_beliefs_.empty()) {
+    return {};
+  }
+  std::vector<MatchedBelief> pending;
+  pending.reserve(deferred_matched_beliefs_.size());
+  while (!deferred_matched_beliefs_.empty()) {
+    pending.push_back(deferred_matched_beliefs_.front());
+    deferred_matched_beliefs_.pop_front();
+  }
+  return pending;
+}
+
+bool GlimCbsBridge::shouldDeferForReceiverCovariance(
+    const MatchedBelief& matched,
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother)
+    const {
+  if (!wait_for_receiver_covariance_linearization_enable_) {
+    return false;
+  }
+  if (!health_receiver_params_.enable ||
+      !health_receiver_params_.receiver_nis_enable ||
+      !health_receiver_params_.relative_trust_enable) {
+    return false;
+  }
+  const auto& linearization_point = smoother.getLinearizationPoint();
+  return !linearization_point.exists(matched.local_from_key) ||
+         !linearization_point.exists(matched.local_to_key);
+}
+
+void GlimCbsBridge::enqueueDeferredMatchedBelief(const MatchedBelief& matched) {
+  deferred_matched_beliefs_.push_back(matched);
+  while (deferred_matched_beliefs_.size() > unmatched_retry_max_beliefs_) {
+    deferred_matched_beliefs_.pop_front();
+  }
 }
 
 std::vector<GlimCbsBridge::MatchedBelief> GlimCbsBridge::consumeIncoming() {
@@ -1013,12 +1567,9 @@ std::vector<GlimCbsBridge::MatchedBelief> GlimCbsBridge::consumeIncoming() {
     size_t to_index = 0u;
     double from_abs_dt = std::numeric_limits<double>::quiet_NaN();
     double to_abs_dt = std::numeric_limits<double>::quiet_NaN();
-    const bool from_matched = findClosestPoseByStamp(
-        incoming.from_stamp_sec, &from_index, &from_abs_dt);
-    const bool to_matched =
-        findClosestPoseByStamp(incoming.to_stamp_sec, &to_index, &to_abs_dt);
-    if (!from_matched || !to_matched || from_index == to_index ||
-        !isLikelyActivePose(from_index) || !isLikelyActivePose(to_index)) {
+    const bool edge_matched = findReceiverEdgeForIncoming(
+        incoming, &from_index, &to_index, &from_abs_dt, &to_abs_dt);
+    if (!edge_matched) {
       if (shouldRetry(incoming)) {
         retry.push_back(incoming);
         ++retried;
@@ -1248,7 +1799,10 @@ void GlimCbsBridge::commitPendingActiveWindowFactorRemovals() {
     ROS_INFO_STREAM(
         "GLIM_CBS_ACTIVE_WINDOW_FACTOR_ROW,active_window_remove_committed,"
         << poseKeyToken(tracked.local_from_key) << ","
-        << poseKeyToken(tracked.local_to_key) << ",total_active="
+        << poseKeyToken(tracked.local_to_key) << ",active_updates="
+        << tracked.active_update_count << ",active_age_sec="
+        << (latestPoseStamp() - tracked.inserted_stamp_sec)
+        << ",total_active="
         << active_window_external_factors_.size());
   }
   pending_active_window_external_factor_removals_.clear();
@@ -1311,12 +1865,236 @@ void GlimCbsBridge::registerPendingActiveWindowFactors(
   pending_active_window_external_factors_.clear();
 }
 
+void GlimCbsBridge::logActiveWindowFactorDiagnostics(
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) {
+  if (mode_ != Mode::ActiveWindowTemporary ||
+      active_window_external_factors_.empty()) {
+    return;
+  }
+
+  gtsam::Values estimate;
+  try {
+    estimate = smoother.calculateEstimate();
+  } catch (const std::exception& e) {
+    ROS_WARN_STREAM("GLIM CBS active-window diagnostics skipped: "
+                    << e.what());
+    return;
+  }
+
+  const gtsam::NonlinearFactorGraph& factors = smoother.getFactors();
+  std::unordered_set<const gtsam::NonlinearFactor*> external_factor_ptrs;
+  external_factor_ptrs.reserve(active_window_external_factors_.size());
+  for (const auto& item : active_window_external_factors_) {
+    if (item.second.factor) {
+      external_factor_ptrs.insert(item.second.factor.get());
+    }
+  }
+
+  const double latest_stamp = latestPoseStamp();
+  size_t active_factor_detail_rows = 0u;
+  for (auto& [receiver_edge_id, tracked] : active_window_external_factors_) {
+    (void)receiver_edge_id;
+    ++tracked.active_update_count;
+
+    double cbs_error = std::numeric_limits<double>::quiet_NaN();
+    double cbs_hessian_frobenius = std::numeric_limits<double>::quiet_NaN();
+    if (tracked.factor) {
+      cbs_error = factorErrorOrNan(*tracked.factor, estimate);
+      cbs_hessian_frobenius = factorPoseHessianFrobeniusOrNan(
+          *tracked.factor,
+          estimate,
+          tracked.local_from_key,
+          tracked.local_to_key);
+    }
+
+    double residual_norm = std::numeric_limits<double>::quiet_NaN();
+    double rot_norm = std::numeric_limits<double>::quiet_NaN();
+    double trans_norm = std::numeric_limits<double>::quiet_NaN();
+    double nis = std::numeric_limits<double>::quiet_NaN();
+    double whitened_norm = std::numeric_limits<double>::quiet_NaN();
+    try {
+      const gtsam::Pose3 receiver_from =
+          estimate.at<gtsam::Pose3>(tracked.local_from_key);
+      const gtsam::Pose3 receiver_to =
+          estimate.at<gtsam::Pose3>(tracked.local_to_key);
+      const gtsam::Pose3 receiver_from_to =
+          receiver_from.between(receiver_to);
+      const gtsam::Vector6 residual =
+          gtsam::traits<gtsam::Pose3>::Logmap(
+              tracked.measured_from_to.inverse().compose(receiver_from_to));
+      residual_norm = residual.norm();
+      rot_norm = residual.head(3).norm();
+      trans_norm = residual.tail(3).norm();
+      nis = covarianceNis(tracked.covariance, residual);
+      if (std::isfinite(nis) && nis >= 0.0) {
+        whitened_norm = std::sqrt(nis);
+      }
+    } catch (const std::exception&) {
+    }
+
+    FactorInfluenceSummary same_edge;
+    FactorInfluenceSummary unary;
+    FactorInfluenceSummary other_local;
+    FactorInfluenceSummary other_external;
+    const double active_age_sec =
+        std::isfinite(latest_stamp) && std::isfinite(tracked.inserted_stamp_sec)
+            ? latest_stamp - tracked.inserted_stamp_sec
+            : std::numeric_limits<double>::quiet_NaN();
+    const auto maybe_log_detail =
+        [&](const gtsam::NonlinearFactor& factor,
+            const std::string& category,
+            std::optional<gtsam::FactorIndex> graph_factor_index,
+            bool is_external,
+            bool has_from,
+            bool has_to,
+            double error,
+            double hessian_frobenius) {
+          if (!active_factor_detail_log_enable_ ||
+              active_factor_detail_max_rows_per_update_ == 0u ||
+              active_factor_detail_rows >=
+                  active_factor_detail_max_rows_per_update_) {
+            return;
+          }
+          ++active_factor_detail_rows;
+          ROS_INFO_STREAM(
+              "GLIM_CBS_ACTIVE_FACTOR_DETAIL_ROW,"
+              << directionToken(tracked.source_agent, self_agent_id_) << ","
+              << agentToken(self_agent_id_) << ","
+              << agentToken(tracked.source_agent) << ","
+              << poseKeyToken(tracked.local_from_key) << ","
+              << poseKeyToken(tracked.local_to_key) << ","
+              << poseToken(tracked.source_agent, tracked.source_from_index)
+              << "->"
+              << poseToken(tracked.source_agent, tracked.source_to_index)
+              << "," << tracked.active_update_count << ","
+              << active_age_sec << ","
+              << (tracked.factor_index ? std::to_string(*tracked.factor_index)
+                                       : "none")
+              << ","
+              << (graph_factor_index ? std::to_string(*graph_factor_index)
+                                     : "none")
+              << "," << category << "," << (is_external ? 1 : 0) << ","
+              << (has_from ? 1 : 0) << "," << (has_to ? 1 : 0) << ","
+              << factor.keys().size() << "," << factorKeysToken(factor) << ","
+              << demangledTypeName(typeid(factor)) << "," << error << ","
+              << hessian_frobenius);
+        };
+
+    if (tracked.factor) {
+      maybe_log_detail(
+          *tracked.factor,
+          "cbs_active",
+          tracked.factor_index,
+          true,
+          true,
+          true,
+          cbs_error,
+          cbs_hessian_frobenius);
+    }
+
+    for (gtsam::FactorIndex factor_index = 0; factor_index < factors.size();
+         ++factor_index) {
+      const auto& factor = factors[factor_index];
+      if (!factor) {
+        continue;
+      }
+      const bool has_from = factorTouchesKey(*factor, tracked.local_from_key);
+      const bool has_to = factorTouchesKey(*factor, tracked.local_to_key);
+      if (!has_from && !has_to) {
+        continue;
+      }
+      if (tracked.factor && factor.get() == tracked.factor.get()) {
+        continue;
+      }
+      const double error = factorErrorOrNan(*factor, estimate);
+      const double hessian_frobenius = factorPoseHessianFrobeniusOrNan(
+          *factor, estimate, tracked.local_from_key, tracked.local_to_key);
+      if (external_factor_ptrs.find(factor.get()) !=
+          external_factor_ptrs.end()) {
+        other_external.add(error, hessian_frobenius);
+        maybe_log_detail(*factor,
+                         "other_external",
+                         factor_index,
+                         true,
+                         has_from,
+                         has_to,
+                         error,
+                         hessian_frobenius);
+      } else if (has_from && has_to) {
+        same_edge.add(error, hessian_frobenius);
+        maybe_log_detail(*factor,
+                         "same_edge",
+                         factor_index,
+                         false,
+                         has_from,
+                         has_to,
+                         error,
+                         hessian_frobenius);
+      } else if (factor->keys().size() == 1u) {
+        unary.add(error, hessian_frobenius);
+        maybe_log_detail(*factor,
+                         "unary",
+                         factor_index,
+                         false,
+                         has_from,
+                         has_to,
+                         error,
+                         hessian_frobenius);
+      } else {
+        other_local.add(error, hessian_frobenius);
+        maybe_log_detail(*factor,
+                         "other_local",
+                         factor_index,
+                         false,
+                         has_from,
+                         has_to,
+                         error,
+                         hessian_frobenius);
+      }
+    }
+
+    ROS_INFO_STREAM(
+        "GLIM_CBS_ACTIVE_FACTOR_DIAGNOSTIC_ROW,"
+        << directionToken(tracked.source_agent, self_agent_id_) << ","
+        << agentToken(self_agent_id_) << "," << agentToken(tracked.source_agent)
+        << "," << poseKeyToken(tracked.local_from_key) << ","
+        << poseKeyToken(tracked.local_to_key) << ","
+        << poseToken(tracked.source_agent, tracked.source_from_index) << "->"
+        << poseToken(tracked.source_agent, tracked.source_to_index) << ","
+        << (tracked.factor_index ? std::to_string(*tracked.factor_index)
+                                 : "none")
+        << "," << tracked.active_update_count << "," << active_age_sec << ","
+        << tracked.from_abs_dt << "," << tracked.to_abs_dt << ","
+        << tracked.covariance.trace() << ","
+        << tracked.covariance.diagonal().segment(0, 3).sum() << ","
+        << tracked.covariance.diagonal().segment(3, 3).sum() << ","
+        << cbs_error << "," << residual_norm << "," << rot_norm << ","
+        << trans_norm << "," << whitened_norm << "," << nis << ","
+        << cbs_hessian_frobenius << "," << same_edge.count << ","
+        << same_edge.error_count << "," << same_edge.error_sum << ","
+        << same_edge.hessian_count << ","
+        << same_edge.hessian_frobenius_sum << "," << unary.count << ","
+        << unary.error_count << "," << unary.error_sum << ","
+        << unary.hessian_count << "," << unary.hessian_frobenius_sum << ","
+        << other_local.count << "," << other_local.error_count << ","
+        << other_local.error_sum << "," << other_local.hessian_count << ","
+        << other_local.hessian_frobenius_sum << ","
+        << other_external.count << "," << other_external.error_count << ","
+        << other_external.error_sum << ","
+        << other_external.hessian_count << ","
+        << other_external.hessian_frobenius_sum);
+  }
+}
+
 bool GlimCbsBridge::buildExternalFactor(
     const MatchedBelief& matched,
     const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
     const gtsam::Values& new_values,
     gtsam::NonlinearFactor::shared_ptr* factor,
-    double* covariance_trace) {
+    double* covariance_trace,
+    const std::string& action,
+    gtsam::Pose3* measured_out,
+    gtsam::Matrix6* covariance_out) {
   if (!factor) {
     return false;
   }
@@ -1324,14 +2102,25 @@ bool GlimCbsBridge::buildExternalFactor(
     gtsam::Matrix6 covariance = matrix6FromArray(matched.incoming.covariance);
     const gtsam::Pose3 measured =
         gtsam::Pose3::Expmap(vector6FromArray(matched.incoming.relative_mu));
-    if (health_aware_params_.enable &&
-        health_aware_params_.receiver_nis_enable) {
+    if (health_receiver_params_.enable &&
+        health_receiver_params_.receiver_nis_enable) {
       cbs::health_aware::NisResult nis_result;
       nis_result.enabled = true;
       nis_result.status = "no_receiver_pose";
       nis_result.final_covariance = cbs::health_aware::symmetrize6(covariance);
       nis_result.sender_trace = nis_result.final_covariance.trace();
       nis_result.final_trace = nis_result.sender_trace;
+      const bool from_in_new_values = new_values.exists(matched.local_from_key);
+      const bool to_in_new_values = new_values.exists(matched.local_to_key);
+      const auto& linearization_point = smoother.getLinearizationPoint();
+      const bool from_in_linearization =
+          linearization_point.exists(matched.local_from_key);
+      const bool to_in_linearization =
+          linearization_point.exists(matched.local_to_key);
+      bool joint_info_attempted = false;
+      bool joint_info_ok = false;
+      bool conditional_covariance_ok = false;
+      std::string receiver_covariance_status = "not_attempted";
       try {
         const gtsam::Pose3 receiver_from =
             lookupPose(matched.local_from_key, &smoother, &new_values);
@@ -1339,24 +2128,38 @@ bool GlimCbsBridge::buildExternalFactor(
             lookupPose(matched.local_to_key, &smoother, &new_values);
         const gtsam::Pose3 receiver_from_to = receiver_from.between(receiver_to);
         std::optional<gtsam::Matrix> receiver_relative_covariance;
-        if (smoother.getLinearizationPoint().exists(matched.local_from_key) &&
-            smoother.getLinearizationPoint().exists(matched.local_to_key)) {
+        if (from_in_linearization && to_in_linearization) {
+          joint_info_attempted = true;
           try {
             const gtsam::JointMarginal joint_info =
                 smoother.jointMarginalInformation(
                     gtsam::KeyVector{matched.local_from_key,
                                      matched.local_to_key});
+            joint_info_ok = true;
             const auto conditional_covariance =
                 cbs::health_aware::conditionalCovarianceFromJointInformation(
                     joint_info, matched.local_to_key);
             if (conditional_covariance) {
               receiver_relative_covariance = *conditional_covariance;
+              conditional_covariance_ok = true;
+              receiver_covariance_status = "ok";
+            } else {
+              receiver_covariance_status = "conditional_cov_invalid";
             }
           } catch (const std::exception& e) {
+            receiver_covariance_status = "joint_marginal_exception";
             ROS_DEBUG_STREAM("GLIM CBS receiver covariance unavailable for "
                              "health-aware NIS: "
                              << e.what());
+          } catch (...) {
+            receiver_covariance_status = "joint_marginal_exception";
           }
+        } else if (!from_in_linearization && !to_in_linearization) {
+          receiver_covariance_status = "missing_both_linearization";
+        } else if (!from_in_linearization) {
+          receiver_covariance_status = "missing_from_linearization";
+        } else {
+          receiver_covariance_status = "missing_to_linearization";
         }
         const gtsam::Vector6 residual =
             cbs::health_aware::computeRelativePoseResidual(measured,
@@ -1365,9 +2168,34 @@ bool GlimCbsBridge::buildExternalFactor(
             residual,
             covariance,
             receiver_relative_covariance,
-            health_aware_params_);
+            health_receiver_params_,
+            &relative_trust_states_by_source_[matched.incoming.source_agent]);
         covariance = nis_result.final_covariance;
+        logReceiverCovarianceRow(self_agent_id_,
+                                 matched.incoming.source_agent,
+                                 matched.local_from_key,
+                                 matched.local_to_key,
+                                 from_in_new_values,
+                                 to_in_new_values,
+                                 from_in_linearization,
+                                 to_in_linearization,
+                                 joint_info_attempted,
+                                 joint_info_ok,
+                                 conditional_covariance_ok,
+                                 receiver_covariance_status);
       } catch (const std::exception& e) {
+        logReceiverCovarianceRow(self_agent_id_,
+                                 matched.incoming.source_agent,
+                                 matched.local_from_key,
+                                 matched.local_to_key,
+                                 from_in_new_values,
+                                 to_in_new_values,
+                                 from_in_linearization,
+                                 to_in_linearization,
+                                 joint_info_attempted,
+                                 joint_info_ok,
+                                 conditional_covariance_ok,
+                                 "pose_lookup_exception");
         ROS_DEBUG_STREAM("GLIM CBS receiver pose unavailable for "
                          "health-aware NIS: "
                          << e.what());
@@ -1383,12 +2211,44 @@ bool GlimCbsBridge::buildExternalFactor(
     }
     covariance *= covariance_scale_;
 
+    logOdomFactorCovarianceRow(self_agent_id_,
+                               matched.incoming.source_agent,
+                               matched.local_from_key,
+                               matched.local_to_key,
+                               covariance,
+                               action);
+    try {
+      const gtsam::Pose3 receiver_from =
+          lookupPose(matched.local_from_key, &smoother, &new_values);
+      const gtsam::Pose3 receiver_to =
+          lookupPose(matched.local_to_key, &smoother, &new_values);
+      logOdomPreinjectionResidualRow(self_agent_id_,
+                                     matched.incoming.source_agent,
+                                     matched.local_from_key,
+                                     matched.local_to_key,
+                                     measured,
+                                     covariance,
+                                     receiver_from,
+                                     receiver_to,
+                                     "pre_graph_update",
+                                     action);
+    } catch (const std::exception& e) {
+      ROS_DEBUG_STREAM("GLIM CBS pre-injection residual unavailable: "
+                       << e.what());
+    }
+
     const gtsam::SharedNoiseModel noise =
         gtsam::noiseModel::Gaussian::Covariance(covariance);
     *factor = std::make_shared<gtsam::BetweenFactor<gtsam::Pose3>>(
         matched.local_from_key, matched.local_to_key, measured, noise);
     if (covariance_trace) {
       *covariance_trace = covariance.trace();
+    }
+    if (measured_out) {
+      *measured_out = measured;
+    }
+    if (covariance_out) {
+      *covariance_out = covariance;
     }
     return true;
   } catch (const std::exception& e) {
@@ -1409,7 +2269,12 @@ bool GlimCbsBridge::appendExternalFactor(
   gtsam::NonlinearFactor::shared_ptr factor;
   double covariance_trace = std::numeric_limits<double>::quiet_NaN();
   if (!buildExternalFactor(
-          matched, smoother, new_values, &factor, &covariance_trace) ||
+          matched,
+          smoother,
+          new_values,
+          &factor,
+          &covariance_trace,
+          "persistent_odom_applied") ||
       !factor) {
     return false;
   }
@@ -1446,8 +2311,17 @@ bool GlimCbsBridge::appendActiveWindowTemporaryFactor(
   }
   gtsam::NonlinearFactor::shared_ptr factor;
   double covariance_trace = std::numeric_limits<double>::quiet_NaN();
+  gtsam::Pose3 measured_from_to;
+  gtsam::Matrix6 covariance = gtsam::Matrix6::Identity();
   if (!buildExternalFactor(
-          matched, smoother, new_values, &factor, &covariance_trace) ||
+          matched,
+          smoother,
+          new_values,
+          &factor,
+          &covariance_trace,
+          "active_window_temporary_graph_queued",
+          &measured_from_to,
+          &covariance) ||
       !factor) {
     return false;
   }
@@ -1468,8 +2342,21 @@ bool GlimCbsBridge::appendActiveWindowTemporaryFactor(
   ActiveWindowExternalFactor tracked;
   tracked.edge_id = edgeId(matched);
   tracked.receiver_edge_id = receiver_edge_id;
+  tracked.source_agent = matched.incoming.source_agent;
+  tracked.source_from_index = matched.incoming.from_pose_index;
+  tracked.source_to_index = matched.incoming.to_pose_index;
   tracked.local_from_key = matched.local_from_key;
   tracked.local_to_key = matched.local_to_key;
+  tracked.from_abs_dt = matched.from_abs_dt;
+  tracked.to_abs_dt = matched.to_abs_dt;
+  tracked.inserted_stamp_sec = latestPoseStamp();
+  const size_t local_to_index = poseIndex(matched.local_to_key);
+  if (local_to_index < pose_timestamps_sec_.size() &&
+      std::isfinite(pose_timestamps_sec_[local_to_index])) {
+    tracked.inserted_stamp_sec = pose_timestamps_sec_[local_to_index];
+  }
+  tracked.measured_from_to = measured_from_to;
+  tracked.covariance = covariance;
   tracked.factor = factor;
   pending_active_window_external_factors_.push_back(
       PendingActiveWindowExternalFactor{tracked, new_factor_index});
@@ -1499,7 +2386,12 @@ bool GlimCbsBridge::queueTemporaryFactor(
   gtsam::NonlinearFactor::shared_ptr factor;
   double covariance_trace = std::numeric_limits<double>::quiet_NaN();
   if (!buildExternalFactor(
-          matched, smoother, new_values, &factor, &covariance_trace) ||
+          matched,
+          smoother,
+          new_values,
+          &factor,
+          &covariance_trace,
+          "temporary_linear_queued") ||
       !factor) {
     return false;
   }
@@ -1697,7 +2589,7 @@ void GlimCbsBridge::publishOutgoingBeliefs(
     belief_msg.relax_factor =
         relax_factor_ > 0.0 ? relax_factor_ : odom.relax_factor;
     gtsam::Matrix covariance_to_publish = odom.covariance;
-    if (health_aware_params_.enable && health_aware_params_.sender_enable) {
+    if (health_sender_params_.enable && health_sender_params_.sender_enable) {
       std::optional<gtsam::Matrix> absolute_covariance;
       if (odom.to_pose_covariance_valid) {
         absolute_covariance = odom.to_pose_covariance;
@@ -1706,7 +2598,7 @@ void GlimCbsBridge::publishOutgoingBeliefs(
           odom.covariance,
           absolute_covariance,
           &sender_health_state_,
-          health_aware_params_);
+          health_sender_params_);
       covariance_to_publish = health_result.covariance;
       last_sender_health_alpha_ = health_result.alpha_health;
       logHealthAwareSenderRow(self_agent_id_,
@@ -1847,7 +2739,6 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
     return odometry_beliefs;
   }
 
-  const gtsam::Matrix6 identity6 = gtsam::Matrix6::Identity();
   size_t n_marginal_pose_pairs = 0u;
   double estimate_pose_pairs_ms = 0.0;
   double joint_marginal_information_total_ms = 0.0;
@@ -1887,14 +2778,14 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
       ++n_marginal_pose_pairs;
 
       const auto covariance_start = TimingClock::now();
-      const gtsam::Matrix lambda_jj = joint_info.at(to_key, to_key);
-      Eigen::LDLT<gtsam::Matrix> ldlt(lambda_jj);
-      gtsam::Matrix conditional_covariance;
-      if (ldlt.info() == Eigen::Success) {
-        conditional_covariance = ldlt.solve(identity6);
-      } else {
-        conditional_covariance = lambda_jj.inverse();
-      }
+      const auto covariance_result = cbs::relative_pose_covariance::compute(
+          joint_info,
+          from_key,
+          to_key,
+          from_pose,
+          to_pose,
+          measured_from_to,
+          outgoing_odom_covariance_mode_);
       const gtsam::Matrix from_pose_covariance =
           use_local_covariance ? covariance_smoother->marginalCovariance(from_key)
                                : smoother.marginalCovariance(from_key);
@@ -1912,7 +2803,7 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
       odom.sender_from_pose_key = from_key;
       odom.sender_to_pose_key = to_key;
       odom.measured_from_to = measured_from_to;
-      odom.covariance = conditional_covariance;
+      odom.covariance = covariance_result.covariance;
       odom.from_pose_trace = from_pose_trace;
       odom.to_pose_trace = to_pose_trace;
       if (to_pose_covariance.rows() == 6 && to_pose_covariance.cols() == 6 &&
@@ -1926,7 +2817,37 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
                       << poseToken(self_agent_id_, poseIndex(from_key)) << ","
                       << poseToken(self_agent_id_, poseIndex(to_key)) << ","
                       << from_pose_trace << "," << to_pose_trace << ","
-                      << conditional_covariance.trace() << ",sent_direct");
+                      << odom.covariance.trace() << ",sent_direct");
+      ROS_INFO_STREAM("CBS_ODOM_RELATIVE_COVARIANCE_ROW,G2K,g,k,"
+                      << poseToken(self_agent_id_, poseIndex(from_key)) << ","
+                      << poseToken(self_agent_id_, poseIndex(to_key)) << ","
+                      << cbs::relative_pose_covariance::modeToken(
+                             covariance_result.mode)
+                      << ","
+                      << covariance_result.traceConditionalOld() << ","
+                      << covariance_result.traceSchurRelativeNew() << ","
+                      << covariance_result.ratioNewOverOld() << ","
+                      << covariance_result.eig_old_min << ","
+                      << covariance_result.eig_old_max << ","
+                      << covariance_result.eig_new_min << ","
+                      << covariance_result.eig_new_max << ","
+                      << covariance_result.rotation_trace_old << ","
+                      << covariance_result.translation_trace_old << ","
+                      << covariance_result.rotation_trace_new << ","
+                      << covariance_result.translation_trace_new << ","
+                      << covariance_result.h_to_rank << ","
+                      << covariance_result.h_to_condition_estimate << ","
+                      << covariance_result.schur_vs_direct_difference_norm
+                      << ","
+                      << (covariance_result.used_jitter ? 1 : 0) << ","
+                      << covariance_result.jitter_added << ","
+                      << cbs::relative_pose_covariance::eigenvaluesToken(
+                             covariance_result.lambda_rel_eigenvalues)
+                      << ","
+                      << cbs::relative_pose_covariance::eigenvaluesToken(
+                             covariance_result.sigma_rel_eigenvalues)
+                      << ","
+                      << covariance_result.status);
     } catch (const std::exception& e) {
       ROS_WARN_STREAM_THROTTLE(
           1.0,
@@ -2242,6 +3163,17 @@ void GlimCbsBridge::drawRerunScalars(const ros::Time& stamp) {
                                 rerun_last_cbs_publish_outgoing_ms_);
   rerun_->visualizer.drawScalar("glim/cbs/timing/update_finish_total_ms",
                                 rerun_last_cbs_total_ms_);
+  rerun_->visualizer.drawScalar(
+      "glim/cbs/incoming/pending",
+      static_cast<double>(rerun_last_cbs_pending_count_));
+  rerun_->visualizer.drawScalar(
+      "glim/cbs/incoming/pending_deferred",
+      static_cast<double>(rerun_last_cbs_pending_deferred_count_));
+  if (std::isfinite(rerun_last_cbs_pending_oldest_age_sec_)) {
+    rerun_->visualizer.drawScalar(
+        "glim/cbs/incoming/pending_oldest_age_sec",
+        rerun_last_cbs_pending_oldest_age_sec_);
+  }
 }
 
 void GlimCbsBridge::drawRerunBeliefDebug(

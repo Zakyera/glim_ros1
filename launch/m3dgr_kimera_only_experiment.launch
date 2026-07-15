@@ -1,0 +1,59 @@
+<launch>
+  <arg name="bag_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/M3DGR/Dynamic01/Dynamic01.bag"/>
+  <arg name="play_bag" default="true"/>
+  <arg name="bag_rate" default="1.0"/>
+  <arg name="bag_start" default="0.0"/>
+  <arg name="bag_duration" default="60.0"/>
+  <arg name="shutdown_on_bag_finish" default="false"/>
+
+  <arg name="kimera_params_folder"
+       default="$(find kimera_vio)/params/M3DGRMonoOriginal"/>
+  <arg name="use_kimera_rviz" default="false"/>
+  <arg name="kimera_visualize" default="false"/>
+  <arg name="kimera_node_output" default="screen"/>
+  <arg name="kimera_no_incremental_pose" default="false"/>
+  <arg name="kimera_do_coarse_temporal_sync" default="false"/>
+  <arg name="kimera_do_fine_temporal_sync" default="false"/>
+  <arg name="kimera_log_output" default="false"/>
+  <arg name="kimera_log_output_path"
+       default="/workspace/cbs_gtsam4.3/runs/runtime_kimera_logs"/>
+  <arg name="rerun_visualizer_enable" default="false"/>
+  <arg name="rerun_world_alignment_enable" default="true"/>
+  <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="enable_cbs_bridge" default="false"/>
+
+  <include file="$(find kimera_vio_ros)/launch/kimera_vio_ros_m3dgr_mono.launch">
+    <arg name="online" value="true"/>
+    <arg name="should_use_sim_time" value="true"/>
+    <arg name="params_folder" value="$(arg kimera_params_folder)"/>
+    <arg name="use_rviz" value="$(arg use_kimera_rviz)"/>
+    <arg name="visualize" value="$(arg kimera_visualize)"/>
+    <arg name="node_output" value="$(arg kimera_node_output)"/>
+    <arg name="no_incremental_pose" value="$(arg kimera_no_incremental_pose)"/>
+    <arg name="do_coarse_temporal_sync" value="$(arg kimera_do_coarse_temporal_sync)"/>
+    <arg name="do_fine_temporal_sync" value="$(arg kimera_do_fine_temporal_sync)"/>
+    <arg name="log_output" value="$(arg kimera_log_output)"/>
+    <arg name="log_output_path" value="$(arg kimera_log_output_path)"/>
+    <arg name="rerun_visualizer_enable" value="$(arg rerun_visualizer_enable)"/>
+    <arg name="rerun_scalar_metrics_enable" value="false"/>
+    <arg name="rerun_geometry_enable" value="false"/>
+    <arg name="rerun_host" value="$(arg rerun_host)"/>
+    <arg name="rerun_factor_graph_enable" value="false"/>
+    <arg name="rerun_world_alignment_enable"
+         value="$(arg rerun_world_alignment_enable)"/>
+    <arg name="cbs_belief_bridge_enable" value="$(arg enable_cbs_bridge)"/>
+    <arg name="cbs_backend_enable" value="$(arg enable_cbs_bridge)"/>
+    <arg name="cbs_odom_belief_in_topic" value="/m3dgr/kimera_only/disabled_in"/>
+    <arg name="cbs_odom_belief_out_topic" value="/m3dgr/kimera_only/disabled_out"/>
+    <arg name="cbs_health_aware_enable" value="false"/>
+  </include>
+
+  <node if="$(arg play_bag)"
+        pkg="rosbag"
+        type="play"
+        name="m3dgr_bag_play"
+        output="screen"
+        required="$(arg shutdown_on_bag_finish)"
+        args="--clock --rate=$(arg bag_rate) --start=$(arg bag_start) --duration=$(arg bag_duration) $(arg bag_path)"/>
+</launch>

@@ -1,0 +1,563 @@
+<launch>
+  <arg name="bag_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/M3DGR/Dynamic01/Dynamic01.bag"/>
+  <arg name="play_bag" default="true"/>
+  <arg name="bag_rate" default="1.0"/>
+  <arg name="bag_start" default="0.0"/>
+  <arg name="bag_duration" default="60.0"/>
+  <arg name="shutdown_on_bag_finish" default="false"/>
+
+  <arg name="m3dgr_livox_input_topic" default="/livox/avia/lidar"/>
+  <arg name="m3dgr_livox_driver" default="livox_ros_driver"/>
+  <arg name="m3dgr_points_topic" default="/m3dgr/avia/points"/>
+  <arg name="m3dgr_points_frame_id" default="livox_avia"/>
+
+  <arg name="glim_config_path"
+       default="/workspace/cbs_gtsam4.3/runs/runtime_configs/config_m3dgr_camera_imu_experimental"/>
+  <arg name="glim_input_imu_topic" default="/camera/imu"/>
+  <arg name="glim_input_points_topic" default="/m3dgr/avia/points"/>
+  <arg name="glim_input_image_topic" default=""/>
+  <arg name="glim_ros_spinner_threads" default="4"/>
+  <arg name="glim_timing_enable" default="true"/>
+
+  <arg name="kimera_params_folder"
+       default="$(find kimera_vio)/params/M3DGRMonoOriginal"/>
+  <arg name="kimera_input_imu_topic" default="/camera/imu"/>
+  <arg name="use_kimera_rviz" default="false"/>
+  <arg name="kimera_visualize" default="false"/>
+  <arg name="kimera_node_output" default="screen"/>
+  <arg name="kimera_no_incremental_pose" default="false"/>
+  <arg name="kimera_do_coarse_temporal_sync" default="false"/>
+  <arg name="kimera_do_fine_temporal_sync" default="false"/>
+  <arg name="kimera_log_output" default="false"/>
+  <arg name="kimera_log_output_path"
+       default="/workspace/cbs_gtsam4.3/runs/runtime_kimera_logs"/>
+  <arg name="kimera_headless_landmarks_publish_enable" default="false"/>
+  <arg name="kimera_headless_landmarks_max_points" default="3000"/>
+
+  <arg name="enable_cbs_bridge" default="true"/>
+  <arg name="cbs_belief_receive_start_delay_sec" default="20.0"/>
+  <arg name="glim_belief_timestamp_tolerance_sec" default="0.12"/>
+  <arg name="kimera_belief_timestamp_tolerance_sec" default="0.2"/>
+  <arg name="glim_belief_exchange_window_size" default="25"/>
+  <arg name="kimera_cbs_odom_sender_mode" default="time_horizon_window"/>
+  <arg name="glim_cbs_odom_sender_mode" default="time_horizon_window"/>
+  <arg name="glim_cbs_odom_receiver_match_mode" default="duration_aware_edge"/>
+  <arg name="cbs_odom_covariance_mode" default="schur_relative_between"/>
+  <arg name="cbs_odom_duration_gate_enable" default="true"/>
+  <arg name="cbs_odom_duration_tolerance_sec" default="0.06"/>
+  <arg name="cbs_odom_duration_ratio_min" default="0.5"/>
+  <arg name="cbs_odom_duration_ratio_max" default="2.0"/>
+  <arg name="cbs_odom_horizon_sec" default="0.20"/>
+  <arg name="cbs_odom_horizon_tolerance_sec" default="0.06"/>
+  <arg name="cbs_odom_max_horizon_pairs_per_update" default="25"/>
+  <arg name="glim_cbs_odom_max_horizon_pairs_per_update"
+       default="$(arg cbs_odom_max_horizon_pairs_per_update)"/>
+  <arg name="kimera_cbs_odom_max_horizon_pairs_per_update"
+       default="$(arg cbs_odom_max_horizon_pairs_per_update)"/>
+  <arg name="cbs_odom_unmatched_retry_max_age_sec" default="5.0"/>
+  <arg name="cbs_odom_unmatched_retry_max_beliefs" default="500"/>
+  <arg name="glim_cbs_wait_for_receiver_covariance_linearization_enable" default="false"/>
+  <arg name="glim_cbs_mode" default="active_window_temporary"/>
+  <arg name="glim_cbs_outgoing_marginal_source" default="direct"/>
+  <arg name="glim_cbs_k2g_odom_factor_covariance_scale" default="1.0"/>
+  <arg name="glim_cbs_active_factor_detail_log_enable" default="false"/>
+  <arg name="glim_cbs_active_factor_detail_max_rows_per_update" default="1000"/>
+  <arg name="kimera_cbs_l2k_odom_factor_covariance_scale" default="1.0"/>
+  <arg name="cbs_enable_soft_reset" default="true"/>
+  <arg name="cbs_use_raw_previous_belief_gate" default="false"/>
+  <arg name="cbs_use_temporary_cbs_linear_factors" default="true"/>
+  <arg name="cbs_odom_factor_mode" default="active_window_temporary"/>
+  <arg name="cbs_temporary_linear_already_applied_gate_enable" default="true"/>
+  <arg name="cbs_temporary_linear_already_applied_metric_threshold" default="0.01"/>
+  <arg name="cbs_temporary_linear_already_applied_dmu_threshold" default="0.001"/>
+  <arg name="cbs_temporary_linear_already_applied_cov_rel_threshold" default="0.001"/>
+  <arg name="cbs_d_reset" default="0.1"/>
+  <arg name="cbs_health_aware_enable" default="false"/>
+  <arg name="cbs_health_sender_enable" default="true"/>
+  <arg name="cbs_health_receiver_nis_enable" default="true"/>
+  <arg name="cbs_health_alpha_min" default="1.0"/>
+  <arg name="cbs_health_alpha_max" default="10.0"/>
+  <arg name="cbs_health_alpha_cons_max" default="100.0"/>
+  <arg name="cbs_health_chi2_threshold" default="16.81"/>
+  <arg name="cbs_health_beta_receiver_cov" default="1.0"/>
+  <arg name="cbs_health_relative_trust_enable" default="false"/>
+  <arg name="cbs_health_relative_trust_calibrated_enable" default="false"/>
+  <arg name="cbs_health_relative_trust_kappa" default="1.0"/>
+  <arg name="cbs_health_relative_trust_min_weight" default="0.20"/>
+  <arg name="cbs_health_relative_trust_max_weight" default="5.0"/>
+  <arg name="cbs_health_relative_trust_deadband" default="0.0"/>
+  <arg name="cbs_health_relative_trust_warmup_samples" default="20"/>
+  <arg name="cbs_health_w_logdet" default="1.0"/>
+  <arg name="cbs_health_w_lambda" default="0.0"/>
+  <arg name="cbs_health_w_growth" default="1.0"/>
+  <arg name="cbs_health_kappa" default="1.0"/>
+  <arg name="cbs_health_warmup_samples" default="20"/>
+  <arg name="cbs_health_rot_sigma0_rad" default="0.0523598776"/>
+  <arg name="cbs_health_trans_sigma0_m" default="0.10"/>
+  <arg name="cbs_health_floor_rot_sigma_rad" default="0.0174532925"/>
+  <arg name="cbs_health_floor_trans_sigma_m" default="0.03"/>
+  <arg name="cbs_health_eps" default="1e-9"/>
+  <arg name="cbs_sender_health_alpha_min" default="$(arg cbs_health_alpha_min)"/>
+  <arg name="cbs_sender_health_alpha_max" default="$(arg cbs_health_alpha_max)"/>
+  <arg name="cbs_sender_health_w_logdet" default="$(arg cbs_health_w_logdet)"/>
+  <arg name="cbs_sender_health_w_lambda" default="$(arg cbs_health_w_lambda)"/>
+  <arg name="cbs_sender_health_w_growth" default="$(arg cbs_health_w_growth)"/>
+  <arg name="cbs_sender_health_kappa" default="$(arg cbs_health_kappa)"/>
+  <arg name="cbs_sender_health_warmup_samples" default="$(arg cbs_health_warmup_samples)"/>
+  <arg name="cbs_sender_health_rot_sigma0_rad" default="$(arg cbs_health_rot_sigma0_rad)"/>
+  <arg name="cbs_sender_health_trans_sigma0_m" default="$(arg cbs_health_trans_sigma0_m)"/>
+  <arg name="cbs_sender_health_floor_rot_sigma_rad" default="$(arg cbs_health_floor_rot_sigma_rad)"/>
+  <arg name="cbs_sender_health_floor_trans_sigma_m" default="$(arg cbs_health_floor_trans_sigma_m)"/>
+  <arg name="cbs_sender_health_eps" default="$(arg cbs_health_eps)"/>
+  <arg name="cbs_receiver_health_alpha_cons_max" default="$(arg cbs_health_alpha_cons_max)"/>
+  <arg name="cbs_receiver_health_chi2_threshold" default="$(arg cbs_health_chi2_threshold)"/>
+  <arg name="cbs_receiver_health_beta_receiver_cov" default="$(arg cbs_health_beta_receiver_cov)"/>
+  <arg name="cbs_receiver_health_relative_trust_kappa" default="$(arg cbs_health_relative_trust_kappa)"/>
+  <arg name="cbs_receiver_health_relative_trust_min_weight" default="$(arg cbs_health_relative_trust_min_weight)"/>
+  <arg name="cbs_receiver_health_relative_trust_max_weight" default="$(arg cbs_health_relative_trust_max_weight)"/>
+  <arg name="cbs_receiver_health_relative_trust_deadband" default="$(arg cbs_health_relative_trust_deadband)"/>
+  <arg name="cbs_receiver_health_relative_trust_warmup_samples" default="$(arg cbs_health_relative_trust_warmup_samples)"/>
+  <arg name="cbs_receiver_health_floor_rot_sigma_rad" default="$(arg cbs_health_floor_rot_sigma_rad)"/>
+  <arg name="cbs_receiver_health_floor_trans_sigma_m" default="$(arg cbs_health_floor_trans_sigma_m)"/>
+  <arg name="cbs_receiver_health_eps" default="$(arg cbs_health_eps)"/>
+  <arg name="glim_cbs_sender_health_alpha_min" default="$(arg cbs_sender_health_alpha_min)"/>
+  <arg name="glim_cbs_sender_health_alpha_max" default="$(arg cbs_sender_health_alpha_max)"/>
+  <arg name="glim_cbs_sender_health_w_logdet" default="$(arg cbs_sender_health_w_logdet)"/>
+  <arg name="glim_cbs_sender_health_w_lambda" default="$(arg cbs_sender_health_w_lambda)"/>
+  <arg name="glim_cbs_sender_health_w_growth" default="$(arg cbs_sender_health_w_growth)"/>
+  <arg name="glim_cbs_sender_health_kappa" default="$(arg cbs_sender_health_kappa)"/>
+  <arg name="glim_cbs_sender_health_warmup_samples" default="$(arg cbs_sender_health_warmup_samples)"/>
+  <arg name="glim_cbs_sender_health_rot_sigma0_rad" default="$(arg cbs_sender_health_rot_sigma0_rad)"/>
+  <arg name="glim_cbs_sender_health_trans_sigma0_m" default="$(arg cbs_sender_health_trans_sigma0_m)"/>
+  <arg name="glim_cbs_sender_health_floor_rot_sigma_rad" default="$(arg cbs_sender_health_floor_rot_sigma_rad)"/>
+  <arg name="glim_cbs_sender_health_floor_trans_sigma_m" default="$(arg cbs_sender_health_floor_trans_sigma_m)"/>
+  <arg name="glim_cbs_sender_health_eps" default="$(arg cbs_sender_health_eps)"/>
+  <arg name="glim_cbs_receiver_health_alpha_cons_max" default="$(arg cbs_receiver_health_alpha_cons_max)"/>
+  <arg name="glim_cbs_receiver_health_chi2_threshold" default="$(arg cbs_receiver_health_chi2_threshold)"/>
+  <arg name="glim_cbs_receiver_health_beta_receiver_cov" default="$(arg cbs_receiver_health_beta_receiver_cov)"/>
+  <arg name="glim_cbs_receiver_health_relative_trust_kappa" default="$(arg cbs_receiver_health_relative_trust_kappa)"/>
+  <arg name="glim_cbs_receiver_health_relative_trust_min_weight" default="$(arg cbs_receiver_health_relative_trust_min_weight)"/>
+  <arg name="glim_cbs_receiver_health_relative_trust_max_weight" default="$(arg cbs_receiver_health_relative_trust_max_weight)"/>
+  <arg name="glim_cbs_receiver_health_relative_trust_deadband" default="$(arg cbs_receiver_health_relative_trust_deadband)"/>
+  <arg name="glim_cbs_receiver_health_relative_trust_warmup_samples" default="$(arg cbs_receiver_health_relative_trust_warmup_samples)"/>
+  <arg name="glim_cbs_receiver_health_floor_rot_sigma_rad" default="$(arg cbs_receiver_health_floor_rot_sigma_rad)"/>
+  <arg name="glim_cbs_receiver_health_floor_trans_sigma_m" default="$(arg cbs_receiver_health_floor_trans_sigma_m)"/>
+  <arg name="glim_cbs_receiver_health_eps" default="$(arg cbs_receiver_health_eps)"/>
+  <arg name="kimera_cbs_sender_health_alpha_min" default="$(arg cbs_sender_health_alpha_min)"/>
+  <arg name="kimera_cbs_sender_health_alpha_max" default="$(arg cbs_sender_health_alpha_max)"/>
+  <arg name="kimera_cbs_sender_health_w_logdet" default="$(arg cbs_sender_health_w_logdet)"/>
+  <arg name="kimera_cbs_sender_health_w_lambda" default="$(arg cbs_sender_health_w_lambda)"/>
+  <arg name="kimera_cbs_sender_health_w_growth" default="$(arg cbs_sender_health_w_growth)"/>
+  <arg name="kimera_cbs_sender_health_kappa" default="$(arg cbs_sender_health_kappa)"/>
+  <arg name="kimera_cbs_sender_health_warmup_samples" default="$(arg cbs_sender_health_warmup_samples)"/>
+  <arg name="kimera_cbs_sender_health_rot_sigma0_rad" default="$(arg cbs_sender_health_rot_sigma0_rad)"/>
+  <arg name="kimera_cbs_sender_health_trans_sigma0_m" default="$(arg cbs_sender_health_trans_sigma0_m)"/>
+  <arg name="kimera_cbs_sender_health_floor_rot_sigma_rad" default="$(arg cbs_sender_health_floor_rot_sigma_rad)"/>
+  <arg name="kimera_cbs_sender_health_floor_trans_sigma_m" default="$(arg cbs_sender_health_floor_trans_sigma_m)"/>
+  <arg name="kimera_cbs_sender_health_eps" default="$(arg cbs_sender_health_eps)"/>
+  <arg name="kimera_cbs_receiver_health_alpha_cons_max" default="$(arg cbs_receiver_health_alpha_cons_max)"/>
+  <arg name="kimera_cbs_receiver_health_chi2_threshold" default="$(arg cbs_receiver_health_chi2_threshold)"/>
+  <arg name="kimera_cbs_receiver_health_beta_receiver_cov" default="$(arg cbs_receiver_health_beta_receiver_cov)"/>
+  <arg name="kimera_cbs_receiver_health_relative_trust_kappa" default="$(arg cbs_receiver_health_relative_trust_kappa)"/>
+  <arg name="kimera_cbs_receiver_health_relative_trust_min_weight" default="$(arg cbs_receiver_health_relative_trust_min_weight)"/>
+  <arg name="kimera_cbs_receiver_health_relative_trust_max_weight" default="$(arg cbs_receiver_health_relative_trust_max_weight)"/>
+  <arg name="kimera_cbs_receiver_health_relative_trust_deadband" default="$(arg cbs_receiver_health_relative_trust_deadband)"/>
+  <arg name="kimera_cbs_receiver_health_relative_trust_warmup_samples" default="$(arg cbs_receiver_health_relative_trust_warmup_samples)"/>
+  <arg name="kimera_cbs_receiver_health_floor_rot_sigma_rad" default="$(arg cbs_receiver_health_floor_rot_sigma_rad)"/>
+  <arg name="kimera_cbs_receiver_health_floor_trans_sigma_m" default="$(arg cbs_receiver_health_floor_trans_sigma_m)"/>
+  <arg name="kimera_cbs_receiver_health_eps" default="$(arg cbs_receiver_health_eps)"/>
+
+  <arg name="rerun_visualizer_enable" default="false"/>
+  <arg name="rerun_world_alignment_enable" default="true"/>
+  <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_recording_id" default=""/>
+  <arg name="kimera_rerun_scalar_metrics_enable" default="false"/>
+  <arg name="kimera_rerun_geometry_enable" default="false"/>
+  <arg name="glim_cbs_rerun_visualizer_enable" default="false"/>
+  <arg name="glim_cbs_rerun_geometry_enable" default="false"/>
+  <arg name="glim_cbs_rerun_recording_id" default=""/>
+  <arg name="glim_cbs_rerun_host" default="$(arg rerun_host)"/>
+  <arg name="glim_cbs_rerun_uncertainty_scale" default="1.25"/>
+
+  <arg name="glim_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_out"/>
+  <arg name="glim_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_in"/>
+  <arg name="kimera_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_in"/>
+  <arg name="kimera_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_out"/>
+  <arg name="glim_cbs_odometry_topic" default="/glim/cbs/odometry"/>
+
+  <!--
+    Dataset-specific CBS frame contract.
+
+    Default M3DGR shared-IMU setup: both GLIM and Kimera estimate and exchange
+    relative odometry in the D435i camera IMU body frame. GLIM uses the
+    camera-IMU runtime config, so no CBS body-frame conversion TF is needed.
+
+    The transform below remains available for the legacy mixed-body setup:
+      base_link_frame_id=camera_imu_link
+      cbs_external_pose_frame_id=livox_avia_imu
+    It was derived from the M3DGR calibration chain:
+      camera_imu -> avia -> avia_imu
+  -->
+  <arg name="kimera_body_frame_id" default="camera_imu_link"/>
+  <arg name="glim_body_frame_id" default="camera_imu_link"/>
+  <arg name="m3dgr_cbs_body_frame_tf_enable" default="false"/>
+  <arg name="m3dgr_kimera_T_glim_x" default="0.039151162"/>
+  <arg name="m3dgr_kimera_T_glim_y" default="0.111984435"/>
+  <arg name="m3dgr_kimera_T_glim_z" default="0.236306953"/>
+  <arg name="m3dgr_kimera_T_glim_qx" default="0.507715982"/>
+  <arg name="m3dgr_kimera_T_glim_qy" default="-0.497277044"/>
+  <arg name="m3dgr_kimera_T_glim_qz" default="0.477055852"/>
+  <arg name="m3dgr_kimera_T_glim_qw" default="0.517066473"/>
+
+  <node if="$(arg m3dgr_cbs_body_frame_tf_enable)"
+        pkg="tf"
+        type="static_transform_publisher"
+        name="m3dgr_cbs_kimera_to_glim_body_tf"
+        args="$(arg m3dgr_kimera_T_glim_x) $(arg m3dgr_kimera_T_glim_y) $(arg m3dgr_kimera_T_glim_z) $(arg m3dgr_kimera_T_glim_qx) $(arg m3dgr_kimera_T_glim_qy) $(arg m3dgr_kimera_T_glim_qz) $(arg m3dgr_kimera_T_glim_qw) $(arg kimera_body_frame_id) $(arg glim_body_frame_id) 100"/>
+
+  <node pkg="m3dgr_tools"
+        type="livox_to_pointcloud2.py"
+        name="m3dgr_livox_to_points"
+        output="screen">
+    <param name="input_topic" value="$(arg m3dgr_livox_input_topic)"/>
+    <param name="output_topic" value="$(arg m3dgr_points_topic)"/>
+    <param name="driver" value="$(arg m3dgr_livox_driver)"/>
+    <param name="frame_id" value="$(arg m3dgr_points_frame_id)"/>
+  </node>
+
+  <include file="$(find glim_ros)/launch/glim_rosnode.launch">
+    <arg name="config_path" value="$(arg glim_config_path)"/>
+    <arg name="glim_input_imu_topic" value="$(arg glim_input_imu_topic)"/>
+    <arg name="glim_input_points_topic" value="$(arg glim_input_points_topic)"/>
+    <arg name="glim_input_image_topic" value="$(arg glim_input_image_topic)"/>
+    <arg name="glim_ros_spinner_threads" value="$(arg glim_ros_spinner_threads)"/>
+    <arg name="glim_timing_enable" value="$(arg glim_timing_enable)"/>
+    <arg name="glim_cbs_bridge_enable" value="$(arg enable_cbs_bridge)"/>
+    <arg name="glim_cbs_mode" value="$(arg glim_cbs_mode)"/>
+    <arg name="glim_cbs_outgoing_marginal_source"
+         value="$(arg glim_cbs_outgoing_marginal_source)"/>
+    <arg name="glim_cbs_odom_belief_in_topic"
+         value="$(arg glim_cbs_odom_belief_in_topic)"/>
+    <arg name="glim_cbs_odom_belief_out_topic"
+         value="$(arg glim_cbs_odom_belief_out_topic)"/>
+    <arg name="glim_cbs_odometry_topic" value="$(arg glim_cbs_odometry_topic)"/>
+    <arg name="glim_cbs_child_frame_id" value="$(arg glim_body_frame_id)"/>
+    <arg name="glim_cbs_belief_timestamp_tolerance_sec"
+         value="$(arg glim_belief_timestamp_tolerance_sec)"/>
+    <arg name="glim_cbs_belief_receive_start_delay_sec"
+         value="$(arg cbs_belief_receive_start_delay_sec)"/>
+    <arg name="glim_cbs_belief_exchange_window_size"
+         value="$(arg glim_belief_exchange_window_size)"/>
+    <arg name="glim_cbs_odom_sender_mode"
+         value="$(arg glim_cbs_odom_sender_mode)"/>
+    <arg name="glim_cbs_odom_receiver_match_mode"
+         value="$(arg glim_cbs_odom_receiver_match_mode)"/>
+    <arg name="glim_cbs_odom_covariance_mode"
+         value="$(arg cbs_odom_covariance_mode)"/>
+    <arg name="glim_cbs_odom_duration_gate_enable"
+         value="$(arg cbs_odom_duration_gate_enable)"/>
+    <arg name="glim_cbs_odom_duration_tolerance_sec"
+         value="$(arg cbs_odom_duration_tolerance_sec)"/>
+    <arg name="glim_cbs_odom_duration_ratio_min"
+         value="$(arg cbs_odom_duration_ratio_min)"/>
+    <arg name="glim_cbs_odom_duration_ratio_max"
+         value="$(arg cbs_odom_duration_ratio_max)"/>
+    <arg name="glim_cbs_odom_horizon_sec"
+         value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="glim_cbs_odom_horizon_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+    <arg name="glim_cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg glim_cbs_odom_max_horizon_pairs_per_update)"/>
+    <arg name="glim_cbs_odom_unmatched_retry_max_age_sec"
+         value="$(arg cbs_odom_unmatched_retry_max_age_sec)"/>
+    <arg name="glim_cbs_odom_unmatched_retry_max_beliefs"
+         value="$(arg cbs_odom_unmatched_retry_max_beliefs)"/>
+    <arg name="glim_cbs_wait_for_receiver_covariance_linearization_enable"
+         value="$(arg glim_cbs_wait_for_receiver_covariance_linearization_enable)"/>
+    <arg name="glim_cbs_k2g_odom_factor_covariance_scale"
+         value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)"/>
+    <arg name="glim_cbs_active_factor_detail_log_enable"
+         value="$(arg glim_cbs_active_factor_detail_log_enable)"/>
+    <arg name="glim_cbs_active_factor_detail_max_rows_per_update"
+         value="$(arg glim_cbs_active_factor_detail_max_rows_per_update)"/>
+    <arg name="glim_cbs_health_aware_enable"
+         value="$(arg cbs_health_aware_enable)"/>
+    <arg name="glim_cbs_health_sender_enable"
+         value="$(arg cbs_health_sender_enable)"/>
+    <arg name="glim_cbs_health_receiver_nis_enable"
+         value="$(arg cbs_health_receiver_nis_enable)"/>
+    <arg name="glim_cbs_health_alpha_min"
+         value="$(arg cbs_health_alpha_min)"/>
+    <arg name="glim_cbs_health_alpha_max"
+         value="$(arg cbs_health_alpha_max)"/>
+    <arg name="glim_cbs_health_alpha_cons_max"
+         value="$(arg cbs_health_alpha_cons_max)"/>
+    <arg name="glim_cbs_health_chi2_threshold"
+         value="$(arg cbs_health_chi2_threshold)"/>
+    <arg name="glim_cbs_health_beta_receiver_cov"
+         value="$(arg cbs_health_beta_receiver_cov)"/>
+    <arg name="glim_cbs_health_relative_trust_enable"
+         value="$(arg cbs_health_relative_trust_enable)"/>
+    <arg name="glim_cbs_health_relative_trust_calibrated_enable"
+         value="$(arg cbs_health_relative_trust_calibrated_enable)"/>
+    <arg name="glim_cbs_health_relative_trust_kappa"
+         value="$(arg cbs_health_relative_trust_kappa)"/>
+    <arg name="glim_cbs_health_relative_trust_min_weight"
+         value="$(arg cbs_health_relative_trust_min_weight)"/>
+    <arg name="glim_cbs_health_relative_trust_max_weight"
+         value="$(arg cbs_health_relative_trust_max_weight)"/>
+    <arg name="glim_cbs_health_relative_trust_deadband"
+         value="$(arg cbs_health_relative_trust_deadband)"/>
+    <arg name="glim_cbs_health_relative_trust_warmup_samples"
+         value="$(arg cbs_health_relative_trust_warmup_samples)"/>
+    <arg name="glim_cbs_health_w_logdet"
+         value="$(arg cbs_health_w_logdet)"/>
+    <arg name="glim_cbs_health_w_lambda"
+         value="$(arg cbs_health_w_lambda)"/>
+    <arg name="glim_cbs_health_w_growth"
+         value="$(arg cbs_health_w_growth)"/>
+    <arg name="glim_cbs_health_kappa"
+         value="$(arg cbs_health_kappa)"/>
+    <arg name="glim_cbs_health_warmup_samples"
+         value="$(arg cbs_health_warmup_samples)"/>
+    <arg name="glim_cbs_health_rot_sigma0_rad"
+         value="$(arg cbs_health_rot_sigma0_rad)"/>
+    <arg name="glim_cbs_health_trans_sigma0_m"
+         value="$(arg cbs_health_trans_sigma0_m)"/>
+    <arg name="glim_cbs_health_floor_rot_sigma_rad"
+         value="$(arg cbs_health_floor_rot_sigma_rad)"/>
+    <arg name="glim_cbs_health_floor_trans_sigma_m"
+         value="$(arg cbs_health_floor_trans_sigma_m)"/>
+    <arg name="glim_cbs_health_eps"
+         value="$(arg cbs_health_eps)"/>
+    <arg name="glim_cbs_sender_health_alpha_min"
+         value="$(arg glim_cbs_sender_health_alpha_min)"/>
+    <arg name="glim_cbs_sender_health_alpha_max"
+         value="$(arg glim_cbs_sender_health_alpha_max)"/>
+    <arg name="glim_cbs_sender_health_w_logdet"
+         value="$(arg glim_cbs_sender_health_w_logdet)"/>
+    <arg name="glim_cbs_sender_health_w_lambda"
+         value="$(arg glim_cbs_sender_health_w_lambda)"/>
+    <arg name="glim_cbs_sender_health_w_growth"
+         value="$(arg glim_cbs_sender_health_w_growth)"/>
+    <arg name="glim_cbs_sender_health_kappa"
+         value="$(arg glim_cbs_sender_health_kappa)"/>
+    <arg name="glim_cbs_sender_health_warmup_samples"
+         value="$(arg glim_cbs_sender_health_warmup_samples)"/>
+    <arg name="glim_cbs_sender_health_rot_sigma0_rad"
+         value="$(arg glim_cbs_sender_health_rot_sigma0_rad)"/>
+    <arg name="glim_cbs_sender_health_trans_sigma0_m"
+         value="$(arg glim_cbs_sender_health_trans_sigma0_m)"/>
+    <arg name="glim_cbs_sender_health_floor_rot_sigma_rad"
+         value="$(arg glim_cbs_sender_health_floor_rot_sigma_rad)"/>
+    <arg name="glim_cbs_sender_health_floor_trans_sigma_m"
+         value="$(arg glim_cbs_sender_health_floor_trans_sigma_m)"/>
+    <arg name="glim_cbs_sender_health_eps"
+         value="$(arg glim_cbs_sender_health_eps)"/>
+    <arg name="glim_cbs_receiver_health_alpha_cons_max"
+         value="$(arg glim_cbs_receiver_health_alpha_cons_max)"/>
+    <arg name="glim_cbs_receiver_health_chi2_threshold"
+         value="$(arg glim_cbs_receiver_health_chi2_threshold)"/>
+    <arg name="glim_cbs_receiver_health_beta_receiver_cov"
+         value="$(arg glim_cbs_receiver_health_beta_receiver_cov)"/>
+    <arg name="glim_cbs_receiver_health_relative_trust_kappa"
+         value="$(arg glim_cbs_receiver_health_relative_trust_kappa)"/>
+    <arg name="glim_cbs_receiver_health_relative_trust_min_weight"
+         value="$(arg glim_cbs_receiver_health_relative_trust_min_weight)"/>
+    <arg name="glim_cbs_receiver_health_relative_trust_max_weight"
+         value="$(arg glim_cbs_receiver_health_relative_trust_max_weight)"/>
+    <arg name="glim_cbs_receiver_health_relative_trust_deadband"
+         value="$(arg glim_cbs_receiver_health_relative_trust_deadband)"/>
+    <arg name="glim_cbs_receiver_health_relative_trust_warmup_samples"
+         value="$(arg glim_cbs_receiver_health_relative_trust_warmup_samples)"/>
+    <arg name="glim_cbs_receiver_health_floor_rot_sigma_rad"
+         value="$(arg glim_cbs_receiver_health_floor_rot_sigma_rad)"/>
+    <arg name="glim_cbs_receiver_health_floor_trans_sigma_m"
+         value="$(arg glim_cbs_receiver_health_floor_trans_sigma_m)"/>
+    <arg name="glim_cbs_receiver_health_eps"
+         value="$(arg glim_cbs_receiver_health_eps)"/>
+    <arg name="glim_cbs_rerun_visualizer_enable"
+         value="$(arg glim_cbs_rerun_visualizer_enable)"/>
+    <arg name="glim_cbs_rerun_geometry_enable"
+         value="$(arg glim_cbs_rerun_geometry_enable)"/>
+    <arg name="glim_cbs_rerun_recording_id"
+         value="$(arg glim_cbs_rerun_recording_id)"/>
+    <arg name="glim_cbs_rerun_host" value="$(arg glim_cbs_rerun_host)"/>
+    <arg name="glim_cbs_rerun_uncertainty_scale"
+         value="$(arg glim_cbs_rerun_uncertainty_scale)"/>
+  </include>
+
+  <include file="$(find kimera_vio_ros)/launch/kimera_vio_ros_m3dgr_mono.launch">
+    <arg name="online" value="true"/>
+    <arg name="should_use_sim_time" value="true"/>
+    <arg name="params_folder" value="$(arg kimera_params_folder)"/>
+    <arg name="imu_topic" value="$(arg kimera_input_imu_topic)"/>
+    <arg name="base_link_frame_id" value="$(arg kimera_body_frame_id)"/>
+    <arg name="use_rviz" value="$(arg use_kimera_rviz)"/>
+    <arg name="visualize" value="$(arg kimera_visualize)"/>
+    <arg name="node_output" value="$(arg kimera_node_output)"/>
+    <arg name="no_incremental_pose" value="$(arg kimera_no_incremental_pose)"/>
+    <arg name="do_coarse_temporal_sync" value="$(arg kimera_do_coarse_temporal_sync)"/>
+    <arg name="do_fine_temporal_sync" value="$(arg kimera_do_fine_temporal_sync)"/>
+    <arg name="log_output" value="$(arg kimera_log_output)"/>
+    <arg name="log_output_path" value="$(arg kimera_log_output_path)"/>
+    <arg name="rerun_visualizer_enable" value="false"/>
+    <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <arg name="rerun_scalar_metrics_enable"
+         value="$(arg kimera_rerun_scalar_metrics_enable)"/>
+    <arg name="rerun_geometry_enable"
+         value="$(arg kimera_rerun_geometry_enable)"/>
+    <arg name="rerun_host" value="$(arg rerun_host)"/>
+    <arg name="rerun_factor_graph_enable" value="false"/>
+    <arg name="rerun_world_alignment_enable"
+         value="$(arg rerun_world_alignment_enable)"/>
+    <arg name="headless_landmarks_publish_enable"
+         value="$(arg kimera_headless_landmarks_publish_enable)"/>
+    <arg name="headless_landmarks_max_points"
+         value="$(arg kimera_headless_landmarks_max_points)"/>
+    <arg name="cbs_belief_bridge_enable" value="$(arg enable_cbs_bridge)"/>
+    <arg name="cbs_belief_receive_start_delay_sec"
+         value="$(arg cbs_belief_receive_start_delay_sec)"/>
+    <arg name="cbs_odom_belief_in_topic"
+         value="$(arg kimera_cbs_odom_belief_in_topic)"/>
+    <arg name="cbs_odom_belief_out_topic"
+         value="$(arg kimera_cbs_odom_belief_out_topic)"/>
+    <arg name="cbs_external_pose_frame_id" value="$(arg glim_body_frame_id)"/>
+    <arg name="cbs_external_belief_timestamp_tolerance_sec"
+         value="$(arg kimera_belief_timestamp_tolerance_sec)"/>
+    <arg name="cbs_odom_unmatched_retry_max_age_sec"
+         value="$(arg cbs_odom_unmatched_retry_max_age_sec)"/>
+    <arg name="cbs_odom_unmatched_retry_max_beliefs"
+         value="$(arg cbs_odom_unmatched_retry_max_beliefs)"/>
+    <arg name="cbs_odom_sender_mode"
+         value="$(arg kimera_cbs_odom_sender_mode)"/>
+    <arg name="cbs_odom_requesting_agent_id" value="g"/>
+    <arg name="cbs_external_odom_duration_gate_enable"
+         value="$(arg cbs_odom_duration_gate_enable)"/>
+    <arg name="cbs_external_odom_duration_tolerance_sec"
+         value="$(arg cbs_odom_duration_tolerance_sec)"/>
+    <arg name="cbs_external_odom_duration_ratio_min"
+         value="$(arg cbs_odom_duration_ratio_min)"/>
+    <arg name="cbs_external_odom_duration_ratio_max"
+         value="$(arg cbs_odom_duration_ratio_max)"/>
+    <arg name="cbs_odom_horizon_sec" value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="cbs_odom_horizon_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+    <arg name="cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg kimera_cbs_odom_max_horizon_pairs_per_update)"/>
+    <arg name="cbs_backend_enable" value="true"/>
+    <arg name="cbs_enable_soft_reset" value="$(arg cbs_enable_soft_reset)"/>
+    <arg name="cbs_use_raw_previous_belief_gate"
+         value="$(arg cbs_use_raw_previous_belief_gate)"/>
+    <arg name="cbs_reject_first_message" value="true"/>
+    <arg name="cbs_use_temporary_cbs_linear_factors"
+         value="$(arg cbs_use_temporary_cbs_linear_factors)"/>
+    <arg name="cbs_odom_factor_mode" value="$(arg cbs_odom_factor_mode)"/>
+    <arg name="cbs_odom_covariance_mode" value="$(arg cbs_odom_covariance_mode)"/>
+    <arg name="cbs_temporary_linear_already_applied_gate_enable"
+         value="$(arg cbs_temporary_linear_already_applied_gate_enable)"/>
+    <arg name="cbs_temporary_linear_already_applied_metric_threshold"
+         value="$(arg cbs_temporary_linear_already_applied_metric_threshold)"/>
+    <arg name="cbs_temporary_linear_already_applied_dmu_threshold"
+         value="$(arg cbs_temporary_linear_already_applied_dmu_threshold)"/>
+    <arg name="cbs_temporary_linear_already_applied_cov_rel_threshold"
+         value="$(arg cbs_temporary_linear_already_applied_cov_rel_threshold)"/>
+    <arg name="cbs_d_reset" value="$(arg cbs_d_reset)"/>
+    <arg name="cbs_l2k_odom_factor_covariance_scale"
+         value="$(arg kimera_cbs_l2k_odom_factor_covariance_scale)"/>
+    <arg name="cbs_health_aware_enable" value="$(arg cbs_health_aware_enable)"/>
+    <arg name="cbs_health_sender_enable" value="$(arg cbs_health_sender_enable)"/>
+    <arg name="cbs_health_receiver_nis_enable"
+         value="$(arg cbs_health_receiver_nis_enable)"/>
+    <arg name="cbs_health_alpha_min" value="$(arg cbs_health_alpha_min)"/>
+    <arg name="cbs_health_alpha_max" value="$(arg cbs_health_alpha_max)"/>
+    <arg name="cbs_health_alpha_cons_max"
+         value="$(arg cbs_health_alpha_cons_max)"/>
+    <arg name="cbs_health_chi2_threshold"
+         value="$(arg cbs_health_chi2_threshold)"/>
+    <arg name="cbs_health_beta_receiver_cov"
+         value="$(arg cbs_health_beta_receiver_cov)"/>
+    <arg name="cbs_health_relative_trust_enable"
+         value="$(arg cbs_health_relative_trust_enable)"/>
+    <arg name="cbs_health_relative_trust_calibrated_enable"
+         value="$(arg cbs_health_relative_trust_calibrated_enable)"/>
+    <arg name="cbs_health_relative_trust_kappa"
+         value="$(arg cbs_health_relative_trust_kappa)"/>
+    <arg name="cbs_health_relative_trust_min_weight"
+         value="$(arg cbs_health_relative_trust_min_weight)"/>
+    <arg name="cbs_health_relative_trust_max_weight"
+         value="$(arg cbs_health_relative_trust_max_weight)"/>
+    <arg name="cbs_health_relative_trust_deadband"
+         value="$(arg cbs_health_relative_trust_deadband)"/>
+    <arg name="cbs_health_relative_trust_warmup_samples"
+         value="$(arg cbs_health_relative_trust_warmup_samples)"/>
+    <arg name="cbs_health_w_logdet" value="$(arg cbs_health_w_logdet)"/>
+    <arg name="cbs_health_w_lambda" value="$(arg cbs_health_w_lambda)"/>
+    <arg name="cbs_health_w_growth" value="$(arg cbs_health_w_growth)"/>
+    <arg name="cbs_health_kappa" value="$(arg cbs_health_kappa)"/>
+    <arg name="cbs_health_warmup_samples"
+         value="$(arg cbs_health_warmup_samples)"/>
+    <arg name="cbs_health_rot_sigma0_rad"
+         value="$(arg cbs_health_rot_sigma0_rad)"/>
+    <arg name="cbs_health_trans_sigma0_m"
+         value="$(arg cbs_health_trans_sigma0_m)"/>
+    <arg name="cbs_health_floor_rot_sigma_rad"
+         value="$(arg cbs_health_floor_rot_sigma_rad)"/>
+    <arg name="cbs_health_floor_trans_sigma_m"
+         value="$(arg cbs_health_floor_trans_sigma_m)"/>
+    <arg name="cbs_health_eps" value="$(arg cbs_health_eps)"/>
+    <arg name="cbs_sender_health_alpha_min"
+         value="$(arg kimera_cbs_sender_health_alpha_min)"/>
+    <arg name="cbs_sender_health_alpha_max"
+         value="$(arg kimera_cbs_sender_health_alpha_max)"/>
+    <arg name="cbs_sender_health_w_logdet"
+         value="$(arg kimera_cbs_sender_health_w_logdet)"/>
+    <arg name="cbs_sender_health_w_lambda"
+         value="$(arg kimera_cbs_sender_health_w_lambda)"/>
+    <arg name="cbs_sender_health_w_growth"
+         value="$(arg kimera_cbs_sender_health_w_growth)"/>
+    <arg name="cbs_sender_health_kappa"
+         value="$(arg kimera_cbs_sender_health_kappa)"/>
+    <arg name="cbs_sender_health_warmup_samples"
+         value="$(arg kimera_cbs_sender_health_warmup_samples)"/>
+    <arg name="cbs_sender_health_rot_sigma0_rad"
+         value="$(arg kimera_cbs_sender_health_rot_sigma0_rad)"/>
+    <arg name="cbs_sender_health_trans_sigma0_m"
+         value="$(arg kimera_cbs_sender_health_trans_sigma0_m)"/>
+    <arg name="cbs_sender_health_floor_rot_sigma_rad"
+         value="$(arg kimera_cbs_sender_health_floor_rot_sigma_rad)"/>
+    <arg name="cbs_sender_health_floor_trans_sigma_m"
+         value="$(arg kimera_cbs_sender_health_floor_trans_sigma_m)"/>
+    <arg name="cbs_sender_health_eps" value="$(arg kimera_cbs_sender_health_eps)"/>
+    <arg name="cbs_receiver_health_alpha_cons_max"
+         value="$(arg kimera_cbs_receiver_health_alpha_cons_max)"/>
+    <arg name="cbs_receiver_health_chi2_threshold"
+         value="$(arg kimera_cbs_receiver_health_chi2_threshold)"/>
+    <arg name="cbs_receiver_health_beta_receiver_cov"
+         value="$(arg kimera_cbs_receiver_health_beta_receiver_cov)"/>
+    <arg name="cbs_receiver_health_relative_trust_kappa"
+         value="$(arg kimera_cbs_receiver_health_relative_trust_kappa)"/>
+    <arg name="cbs_receiver_health_relative_trust_min_weight"
+         value="$(arg kimera_cbs_receiver_health_relative_trust_min_weight)"/>
+    <arg name="cbs_receiver_health_relative_trust_max_weight"
+         value="$(arg kimera_cbs_receiver_health_relative_trust_max_weight)"/>
+    <arg name="cbs_receiver_health_relative_trust_deadband"
+         value="$(arg kimera_cbs_receiver_health_relative_trust_deadband)"/>
+    <arg name="cbs_receiver_health_relative_trust_warmup_samples"
+         value="$(arg kimera_cbs_receiver_health_relative_trust_warmup_samples)"/>
+    <arg name="cbs_receiver_health_floor_rot_sigma_rad"
+         value="$(arg kimera_cbs_receiver_health_floor_rot_sigma_rad)"/>
+    <arg name="cbs_receiver_health_floor_trans_sigma_m"
+         value="$(arg kimera_cbs_receiver_health_floor_trans_sigma_m)"/>
+    <arg name="cbs_receiver_health_eps" value="$(arg kimera_cbs_receiver_health_eps)"/>
+  </include>
+
+  <node if="$(arg play_bag)"
+        pkg="rosbag"
+        type="play"
+        name="m3dgr_bag_play"
+        output="screen"
+        required="$(arg shutdown_on_bag_finish)"
+        args="--clock --rate=$(arg bag_rate) --start=$(arg bag_start) --duration=$(arg bag_duration) $(arg bag_path)"/>
+</launch>

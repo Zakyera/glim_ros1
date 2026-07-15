@@ -1,0 +1,33 @@
+<launch>
+  <arg name="bag_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/M3DGR/Dynamic01/Dynamic01.bag"/>
+  <arg name="ground_truth_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/M3DGR/Dynamic01/Dynamic01.txt"/>
+  <arg name="bag_duration" default="60.0"/>
+  <arg name="bag_rate" default="1.0"/>
+  <arg name="bag_start" default="0.0"/>
+  <arg name="shutdown_on_bag_finish" default="true"/>
+  <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_recording_id" default="m3dgr_dynamic01_mid360_glim_live"/>
+
+  <include file="$(find glim_ros)/launch/m3dgr_glim_only_live_rerun.launch">
+    <arg name="bag_path" value="$(arg bag_path)"/>
+    <arg name="ground_truth_path" value="$(arg ground_truth_path)"/>
+    <arg name="bag_duration" value="$(arg bag_duration)"/>
+    <arg name="bag_rate" value="$(arg bag_rate)"/>
+    <arg name="bag_start" value="$(arg bag_start)"/>
+    <arg name="shutdown_on_bag_finish" value="$(arg shutdown_on_bag_finish)"/>
+    <arg name="rerun_host" value="$(arg rerun_host)"/>
+    <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+
+    <arg name="glim_config_path"
+         value="/workspace/cbs_gtsam4.3/runs/runtime_configs/config_m3dgr_mid360_native_imu_clean"/>
+    <arg name="m3dgr_livox_input_topic" value="/livox/mid360/lidar"/>
+    <arg name="m3dgr_livox_driver" value="livox_ros_driver2"/>
+    <arg name="m3dgr_points_topic" value="/m3dgr/mid360/points"/>
+    <arg name="m3dgr_points_frame_id" value="livox_frame"/>
+    <arg name="glim_input_imu_topic" value="/livox/mid360/imu"/>
+    <arg name="glim_input_points_topic" value="/m3dgr/mid360/points"/>
+    <arg name="glim_body_frame_id" value="livox_frame"/>
+  </include>
+</launch>

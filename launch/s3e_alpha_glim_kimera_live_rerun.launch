@@ -17,6 +17,8 @@
   <arg name="bag_start" default="0.0"/>
   <arg name="shutdown_on_bag_finish" default="false"/>
   <arg name="enable_cbs_bridge" default="true"/>
+  <arg name="kimera_no_incremental_pose" default="false"/>
+  <arg name="cbs_odom_factor_mode" default="active_window_temporary"/>
 
   <arg name="glim_config_path"
        default="$(optenv CBSMS_GLIM_CONFIG_PATH /workspace/cbs_gtsam4.3/runs/runtime_configs/config_s3e_alpha_cpu_odom_only)"/>
@@ -33,6 +35,7 @@
     <arg name="bag_start" value="$(arg bag_start)"/>
     <arg name="shutdown_on_bag_finish" value="$(arg shutdown_on_bag_finish)"/>
     <arg name="enable_cbs_bridge" value="$(arg enable_cbs_bridge)"/>
+    <arg name="cbs_odom_factor_mode" value="$(arg cbs_odom_factor_mode)"/>
 
     <arg name="glim_config_path" value="$(arg glim_config_path)"/>
     <arg name="glim_timing_enable" value="true"/>
@@ -41,6 +44,8 @@
     <arg name="use_kimera_rviz" value="false"/>
     <arg name="kimera_visualize" value="false"/>
     <arg name="kimera_node_output" value="screen"/>
+    <arg name="kimera_no_incremental_pose"
+         value="$(arg kimera_no_incremental_pose)"/>
 
     <arg name="rerun_visualization_mode" value="external_topics"/>
     <arg name="rerun_visualizer_enable" value="true"/>
@@ -54,14 +59,19 @@
          value="true"/>
     <arg name="rerun_topic_visualizer_raw_kimera_enable" value="false"/>
     <arg name="rerun_topic_visualizer_ground_truth_enable" value="true"/>
+    <arg name="rerun_topic_visualizer_anchor_common_aligned_start_enable"
+         value="true"/>
     <arg name="rerun_topic_visualizer_ground_truth_path"
          value="$(arg ground_truth_path)"/>
     <arg name="rerun_topic_visualizer_ground_truth_alignment_min_pairs"
-         value="20"/>
+         value="5"/>
     <arg name="rerun_topic_visualizer_ground_truth_alignment_min_path_length_m"
-         value="15.0"/>
+         value="2.0"/>
     <arg name="rerun_topic_visualizer_ground_truth_window_duration_sec"
          value="$(arg bag_duration)"/>
+    <arg name="rerun_topic_visualizer_max_trajectory_len" value="10000"/>
+    <arg name="rerun_topic_visualizer_odometry_queue_size" value="2000"/>
+    <arg name="rerun_topic_visualizer_cbs_metrics_queue_size" value="1000"/>
     <arg name="rerun_topic_visualizer_glim_uncertainty_scale" value="1.25"/>
     <arg name="rerun_topic_visualizer_aligned_kimera_uncertainty_scale"
          value="1.25"/>
