@@ -14,6 +14,7 @@ class AsyncOdometryEstimation;
 class AsyncSubMapping;
 class AsyncGlobalMapping;
 class GlimCbsBridge;
+class GlimFactorGraphInspector;
 
 class ExtensionModule;
 class GenericTopicSubscription;
@@ -55,6 +56,7 @@ private:
   std::unique_ptr<glim::AsyncSubMapping> sub_mapping;
   std::unique_ptr<glim::AsyncGlobalMapping> global_mapping;
   std::unique_ptr<glim::GlimCbsBridge> cbs_bridge;
+  std::unique_ptr<glim::GlimFactorGraphInspector> factor_graph_inspector;
 
   std::vector<std::shared_ptr<ExtensionModule>> extension_modules;
   std::vector<std::shared_ptr<GenericTopicSubscription>> extension_subs;

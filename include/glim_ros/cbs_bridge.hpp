@@ -57,6 +57,20 @@ class GlimCbsBridge {
     SidecarBatch,
   };
 
+  struct PoseMergeDiagnostic {
+    bool valid = false;
+    size_t optimization_pose_index = 0u;
+    gtsam::Key from_pose_key = 0u;
+    gtsam::Key to_pose_key = 0u;
+    gtsam::Pose3 local_relative_before;
+    gtsam::Pose3 external_relative;
+    gtsam::Pose3 final_relative_after;
+  };
+
+  PoseMergeDiagnostic poseMergeDiagnostic() const {
+    return pose_merge_diagnostic_;
+  }
+
  private:
   struct IncomingBelief {
     cbs::AgentId source_agent = 0;
@@ -230,6 +244,13 @@ class GlimCbsBridge {
       const MatchedBelief& matched,
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
       const gtsam::Values& new_values);
+  void capturePoseMergeDiagnostic(
+      const MatchedBelief& matched,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      const gtsam::Values& new_values,
+      const gtsam::Pose3& external_relative);
+  void finalizePoseMergeDiagnostic(
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother);
 
  private:
   bool enabled_ = false;
@@ -257,6 +278,11 @@ class GlimCbsBridge {
   std::string sender_mode_ = "adjacent_window";
   std::string receiver_match_mode_ = "nearest_stamp";
   std::string outgoing_odom_covariance_mode_ = "schur_relative_between";
+  bool dcreg_belief_shadow_enable_ = false;
+  bool relative_covariance_matrix_dump_enable_ = false;
+  int relative_covariance_matrix_dump_limit_ = 3;
+  double relative_covariance_matrix_dump_trace_max_ = 0.0;
+  mutable size_t relative_covariance_matrix_dump_count_ = 0u;
 
   double smoother_lag_sec_ = 5.0;
   double timestamp_tolerance_sec_ = 0.12;
@@ -306,6 +332,8 @@ class GlimCbsBridge {
       pending_active_window_external_factors_;
   std::vector<ReceiverEdgeId> pending_active_window_external_factor_removals_;
   gtsam::NonlinearFactorGraph pending_temporary_factors_;
+  PoseMergeDiagnostic pending_pose_merge_diagnostic_;
+  PoseMergeDiagnostic pose_merge_diagnostic_;
 
   std::atomic<size_t> received_total_{0u};
   std::atomic<size_t> dropped_total_{0u};

@@ -16,9 +16,17 @@
   <arg name="glim_input_points_topic" default="/m3dgr/avia/points"/>
 
   <arg name="enable_cbs_bridge" default="true"/>
-  <arg name="glim_cbs_mode" default="active_window_temporary"/>
-  <arg name="cbs_odom_factor_mode" default="active_window_temporary"/>
+  <arg name="glim_cbs_mode" default="inject_persistent"/>
+  <arg name="cbs_odom_factor_mode" default="persistent"/>
   <arg name="cbs_odom_covariance_mode" default="schur_relative_between"/>
+  <arg name="cbs_relative_covariance_matrix_dump_enable" default="false"/>
+  <arg name="cbs_relative_covariance_matrix_dump_limit" default="3"/>
+  <arg name="cbs_relative_covariance_matrix_dump_trace_max" default="0.0"/>
+  <arg name="cbs_active_factor_detail_diagnostic_enable" default="false"/>
+  <arg name="cbs_active_factor_detail_max_rows_per_update" default="1000"/>
+  <arg name="kimera_shadow_acceptance_audit_enable" default="false"/>
+  <arg name="cbs_odom_horizon_sec" default="0.20"/>
+  <arg name="cbs_odom_horizon_tolerance_sec" default="0.06"/>
   <arg name="cbs_belief_receive_start_delay_sec" default="20.0"/>
   <arg name="glim_cbs_odom_receiver_match_mode" default="duration_aware_edge"/>
   <arg name="glim_cbs_odom_max_horizon_pairs_per_update" default="25"/>
@@ -56,6 +64,17 @@
   <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
   <arg name="rerun_recording_id"
        default="m3dgr_dynamic01_glim_kimera_raw_cbs_live"/>
+  <arg name="glim_factor_graph_inspector_enable" default="false"/>
+  <arg name="glim_factor_graph_inspector_stride" default="5"/>
+  <arg name="glim_dcreg_visualization_stride" default="5"/>
+  <arg name="glim_dcreg_belief_shadow_enable" default="false"/>
+  <arg name="glim_factor_graph_inspector_context_windows" default="2"/>
+  <arg name="kimera_rerun_factor_graph_inspector_enable" default="false"/>
+  <arg name="kimera_rerun_factor_graph_inspector_stride" default="5"/>
+  <arg name="kimera_rerun_factor_graph_inspector_include_smart_factors"
+       default="false"/>
+  <arg name="kimera_rerun_factor_graph_inspector_max_smart_factors"
+       default="1000"/>
 
   <arg name="image_topic" default="/camera/color/image_raw/compressed"/>
   <arg name="image_entity_path" default="video/rgb/image"/>
@@ -105,6 +124,22 @@
     <arg name="glim_cbs_mode" value="$(arg glim_cbs_mode)"/>
     <arg name="cbs_odom_factor_mode" value="$(arg cbs_odom_factor_mode)"/>
     <arg name="cbs_odom_covariance_mode" value="$(arg cbs_odom_covariance_mode)"/>
+    <arg name="cbs_relative_covariance_matrix_dump_enable"
+         value="$(arg cbs_relative_covariance_matrix_dump_enable)"/>
+    <arg name="cbs_relative_covariance_matrix_dump_limit"
+         value="$(arg cbs_relative_covariance_matrix_dump_limit)"/>
+    <arg name="cbs_relative_covariance_matrix_dump_trace_max"
+         value="$(arg cbs_relative_covariance_matrix_dump_trace_max)"/>
+    <arg name="cbs_active_factor_detail_diagnostic_enable"
+         value="$(arg cbs_active_factor_detail_diagnostic_enable)"/>
+    <arg name="kimera_shadow_acceptance_audit_enable"
+         value="$(arg kimera_shadow_acceptance_audit_enable)"/>
+    <arg name="cbs_active_factor_detail_max_rows_per_update"
+         value="$(arg cbs_active_factor_detail_max_rows_per_update)"/>
+    <arg name="cbs_odom_horizon_sec"
+         value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="cbs_odom_horizon_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
     <arg name="cbs_belief_receive_start_delay_sec"
          value="$(arg cbs_belief_receive_start_delay_sec)"/>
     <arg name="glim_cbs_odom_receiver_match_mode"
@@ -138,6 +173,24 @@
     <arg name="kimera_headless_landmarks_max_points" value="3000"/>
     <arg name="kimera_rerun_scalar_metrics_enable" value="true"/>
     <arg name="kimera_rerun_geometry_enable" value="false"/>
+    <arg name="kimera_rerun_factor_graph_inspector_enable"
+         value="$(arg kimera_rerun_factor_graph_inspector_enable)"/>
+    <arg name="kimera_rerun_factor_graph_inspector_stride"
+         value="$(arg kimera_rerun_factor_graph_inspector_stride)"/>
+    <arg name="kimera_rerun_factor_graph_inspector_include_smart_factors"
+         value="$(arg kimera_rerun_factor_graph_inspector_include_smart_factors)"/>
+    <arg name="kimera_rerun_factor_graph_inspector_max_smart_factors"
+         value="$(arg kimera_rerun_factor_graph_inspector_max_smart_factors)"/>
+    <arg name="glim_factor_graph_inspector_enable"
+         value="$(arg glim_factor_graph_inspector_enable)"/>
+    <arg name="glim_factor_graph_inspector_stride"
+         value="$(arg glim_factor_graph_inspector_stride)"/>
+    <arg name="glim_dcreg_visualization_stride"
+         value="$(arg glim_dcreg_visualization_stride)"/>
+    <arg name="glim_dcreg_belief_shadow_enable"
+         value="$(arg glim_dcreg_belief_shadow_enable)"/>
+    <arg name="glim_factor_graph_inspector_context_windows"
+         value="$(arg glim_factor_graph_inspector_context_windows)"/>
     <arg name="glim_cbs_rerun_visualizer_enable" value="true"/>
     <arg name="glim_cbs_rerun_geometry_enable" value="false"/>
     <arg name="glim_cbs_rerun_recording_id" value="$(arg rerun_recording_id)"/>
@@ -183,11 +236,7 @@
     <param name="kimera_landmarks_topic" value="/kimera_vio_ros/landmarks"/>
     <param name="kimera_landmarks_max_points" value="3000"/>
 
-    <param name="image_stream_enable" value="true"/>
-    <param name="image_topic" value="$(arg image_topic)"/>
-    <param name="image_entity_path" value="$(arg image_entity_path)"/>
-    <param name="image_max_hz" value="$(arg image_max_hz)"/>
-    <param name="image_queue_size" value="5"/>
+    <param name="image_stream_enable" value="false"/>
 
     <param name="cbs_metrics_enable" value="true"/>
     <param name="accumulated_covariance_enable" value="true"/>
@@ -206,5 +255,18 @@
     <param name="ground_truth_window_duration_sec" value="$(arg bag_duration)"/>
     <param name="odometry_queue_size" value="2000"/>
     <param name="raw_cbs_dashboard_blueprint_enable" value="true"/>
+  </node>
+
+  <node if="$(arg rerun_visualizer_enable)"
+        pkg="kimera_vio_ros"
+        type="rerun_image_visualizer_node"
+        name="rerun_image_visualizer"
+        output="screen">
+    <param name="rerun_host" value="$(arg rerun_host)"/>
+    <param name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <param name="image_topic" value="$(arg image_topic)"/>
+    <param name="image_entity_path" value="$(arg image_entity_path)"/>
+    <param name="image_max_hz" value="$(arg image_max_hz)"/>
+    <param name="image_queue_size" value="30"/>
   </node>
 </launch>

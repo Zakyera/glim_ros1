@@ -615,6 +615,12 @@ GlimCbsBridge::GlimCbsBridge(ros::NodeHandle& private_nh) : nh_(private_nh) {
       mode_ == Mode::TemporaryLinear;
   bpsam_params.outgoing_odom_covariance_mode =
       outgoing_odom_covariance_mode_;
+  bpsam_params.relative_covariance_matrix_dump_enable =
+      relative_covariance_matrix_dump_enable_;
+  bpsam_params.relative_covariance_matrix_dump_limit =
+      relative_covariance_matrix_dump_limit_;
+  bpsam_params.relative_covariance_matrix_dump_trace_max =
+      relative_covariance_matrix_dump_trace_max_;
   bpsam_params.temporary_linear_already_applied_gate_enable = true;
   bpsam_params.gbp_update_params.enable_soft_reset = true;
   bpsam_params.gbp_update_params.d_reset = 0.1;
@@ -738,6 +744,18 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
   private_nh.param<std::string>("glim_cbs_odom_covariance_mode",
                                 outgoing_odom_covariance_mode_,
                                 outgoing_odom_covariance_mode_);
+  private_nh.param<bool>("glim_dcreg_belief_shadow_enable",
+                         dcreg_belief_shadow_enable_,
+                         dcreg_belief_shadow_enable_);
+  private_nh.param<bool>("glim_cbs_relative_covariance_matrix_dump_enable",
+                         relative_covariance_matrix_dump_enable_,
+                         relative_covariance_matrix_dump_enable_);
+  private_nh.param<int>("glim_cbs_relative_covariance_matrix_dump_limit",
+                        relative_covariance_matrix_dump_limit_,
+                        relative_covariance_matrix_dump_limit_);
+  private_nh.param<double>("glim_cbs_relative_covariance_matrix_dump_trace_max",
+                           relative_covariance_matrix_dump_trace_max_,
+                           relative_covariance_matrix_dump_trace_max_);
 
   try {
     Config config(GlobalConfig::get_config_path("config_odometry"));
@@ -1030,6 +1048,8 @@ void GlimCbsBridge::onSmootherUpdate(
     return;
   }
 
+  pending_pose_merge_diagnostic_ = PoseMergeDiagnostic();
+
   const bool timing = timing_enabled();
   const auto total_start = TimingClock::now();
   const auto update_timestamps_start = TimingClock::now();
@@ -1265,6 +1285,7 @@ void GlimCbsBridge::onSmootherUpdateFinish(
       has_last_pose_key_
           ? ros::Time(pose_timestamps_sec_.at(poseIndex(last_pose_key_)))
           : ros::Time::now();
+  finalizePoseMergeDiagnostic(smoother);
   const auto outgoing_start = TimingClock::now();
   publishOutgoingBeliefs(stamp, smoother);
   const double outgoing_ms = timing ? timing_elapsed_ms(outgoing_start) : 0.0;
@@ -2268,18 +2289,22 @@ bool GlimCbsBridge::appendExternalFactor(
   }
   gtsam::NonlinearFactor::shared_ptr factor;
   double covariance_trace = std::numeric_limits<double>::quiet_NaN();
+  gtsam::Pose3 measured_from_to;
   if (!buildExternalFactor(
           matched,
           smoother,
           new_values,
           &factor,
           &covariance_trace,
-          "persistent_odom_applied") ||
+          "persistent_odom_applied",
+          &measured_from_to) ||
       !factor) {
     return false;
   }
   try {
     new_factors->push_back(factor);
+    capturePoseMergeDiagnostic(
+        matched, smoother, new_values, measured_from_to);
     ROS_INFO_STREAM(
         "GLIM_CBS_ODOM_INJECT_ROW,"
         << poseToken(matched.incoming.source_agent,
@@ -2338,6 +2363,8 @@ bool GlimCbsBridge::appendActiveWindowTemporaryFactor(
 
   const size_t new_factor_index = new_factors->size();
   new_factors->push_back(factor);
+  capturePoseMergeDiagnostic(
+      matched, smoother, new_values, measured_from_to);
 
   ActiveWindowExternalFactor tracked;
   tracked.edge_id = edgeId(matched);
@@ -2611,6 +2638,31 @@ void GlimCbsBridge::publishOutgoingBeliefs(
     std::array<double, 36> covariance;
     vector6ToArray(gtsam::Pose3::Logmap(odom.measured_from_to), &relative_mu);
     matrix6ToArray(covariance_to_publish, &covariance);
+    if (dcreg_belief_shadow_enable_) {
+      const gtsam::Point3 measured_translation =
+          odom.measured_from_to.translation();
+      const gtsam::Quaternion measured_quaternion =
+          odom.measured_from_to.rotation().toQuaternion();
+      ROS_INFO_STREAM(
+          "GLIM_DCREG_BELIEF_SHADOW_ROW,"
+          << std::setprecision(17)
+          << stamp.toSec() << "," << from_index << "," << to_index << ","
+          << pose_timestamps_sec_[from_index] << ","
+          << pose_timestamps_sec_[to_index] << ","
+          << cbs::relative_pose_covariance::matrixToken(
+                 gtsam::Pose3::Logmap(odom.measured_from_to))
+          << "," << measured_translation.x()
+          << "," << measured_translation.y()
+          << "," << measured_translation.z()
+          << "," << measured_quaternion.x()
+          << "," << measured_quaternion.y()
+          << "," << measured_quaternion.z()
+          << "," << measured_quaternion.w()
+          << "," << cbs::relative_pose_covariance::matrixToken(
+                 covariance_to_publish)
+          << "," << last_sender_health_alpha_
+          << "," << outgoing_odom_covariance_mode_);
+    }
     for (size_t i = 0; i < relative_mu.size(); ++i) {
       belief_msg.relative_mu[i] = relative_mu[i];
     }
@@ -2848,6 +2900,39 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
                              covariance_result.sigma_rel_eigenvalues)
                       << ","
                       << covariance_result.status);
+      ROS_INFO_STREAM("CBS_ODOM_RELATIVE_COVARIANCE_DECOMP_ROW,G2K,g,k,"
+                      << poseToken(self_agent_id_, poseIndex(from_key)) << ","
+                      << poseToken(self_agent_id_, poseIndex(to_key)) << ","
+                      << covariance_result.joint_sigma_ff_trace << ","
+                      << covariance_result.joint_sigma_tt_trace << ","
+                      << covariance_result.propagated_from_trace << ","
+                      << covariance_result.propagated_to_trace << ","
+                      << covariance_result.propagated_cross_trace << ","
+                      << covariance_result.propagated_sum_trace);
+      const bool matrix_dump_trace_ok =
+          relative_covariance_matrix_dump_trace_max_ <= 0.0 ||
+          covariance_result.traceSchurRelativeNew() <=
+              relative_covariance_matrix_dump_trace_max_;
+      if (relative_covariance_matrix_dump_enable_ &&
+          matrix_dump_trace_ok &&
+          (relative_covariance_matrix_dump_limit_ < 0 ||
+           relative_covariance_matrix_dump_count_ <
+               static_cast<size_t>(
+                   relative_covariance_matrix_dump_limit_))) {
+        const size_t sample_index = relative_covariance_matrix_dump_count_++;
+        for (const auto& [label, matrix] :
+             cbs::relative_pose_covariance::matrixDumpRows(
+                 covariance_result)) {
+          ROS_INFO_STREAM("CBS_ODOM_RELATIVE_COVARIANCE_MATRIX_ROW,G2K,g,k,"
+                          << poseToken(self_agent_id_, poseIndex(from_key))
+                          << ","
+                          << poseToken(self_agent_id_, poseIndex(to_key))
+                          << "," << sample_index << "," << label << ","
+                          << matrix.rows() << "," << matrix.cols() << ","
+                          << cbs::relative_pose_covariance::matrixToken(
+                                 matrix));
+        }
+      }
     } catch (const std::exception& e) {
       ROS_WARN_STREAM_THROTTLE(
           1.0,
@@ -3208,6 +3293,78 @@ void GlimCbsBridge::drawRerunBeliefDebug(
         {Eigen::Vector4f(40.f, 220.f, 80.f, 220.f)},
         1.25f);
   } catch (const std::exception&) {
+  }
+}
+
+void GlimCbsBridge::capturePoseMergeDiagnostic(
+    const MatchedBelief& matched,
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+    const gtsam::Values& new_values,
+    const gtsam::Pose3& external_relative) {
+  try {
+    PoseMergeDiagnostic diagnostic;
+    diagnostic.valid = true;
+    diagnostic.optimization_pose_index =
+        has_last_pose_key_ ? poseIndex(last_pose_key_)
+                           : matched.local_to_index;
+    diagnostic.from_pose_key = matched.local_from_key;
+    diagnostic.to_pose_key = matched.local_to_key;
+    const gtsam::Pose3 from_pose =
+        lookupPose(matched.local_from_key, &smoother, &new_values);
+    const gtsam::Pose3 to_pose =
+        lookupPose(matched.local_to_key, &smoother, &new_values);
+    diagnostic.local_relative_before = from_pose.between(to_pose);
+    diagnostic.external_relative = external_relative;
+
+    if (!pending_pose_merge_diagnostic_.valid ||
+        poseIndex(diagnostic.to_pose_key) >=
+            poseIndex(pending_pose_merge_diagnostic_.to_pose_key)) {
+      pending_pose_merge_diagnostic_ = std::move(diagnostic);
+    }
+  } catch (const std::exception& e) {
+    ROS_DEBUG_STREAM("GLIM CBS pose-merge pre-update diagnostic unavailable: "
+                     << e.what());
+  }
+}
+
+void GlimCbsBridge::finalizePoseMergeDiagnostic(
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) {
+  if (!pending_pose_merge_diagnostic_.valid) {
+    pose_merge_diagnostic_ = PoseMergeDiagnostic();
+    return;
+  }
+
+  try {
+    const gtsam::Key from_key = pending_pose_merge_diagnostic_.from_pose_key;
+    const gtsam::Key to_key = pending_pose_merge_diagnostic_.to_pose_key;
+    const gtsam::Pose3 from_pose =
+        smoother.calculateEstimate<gtsam::Pose3>(from_key);
+    const gtsam::Pose3 to_pose =
+        smoother.calculateEstimate<gtsam::Pose3>(to_key);
+    pending_pose_merge_diagnostic_.final_relative_after =
+        from_pose.between(to_pose);
+    pose_merge_diagnostic_ = pending_pose_merge_diagnostic_;
+
+    const gtsam::Vector6 local_to_external = gtsam::Pose3::Logmap(
+        pose_merge_diagnostic_.local_relative_before.between(
+            pose_merge_diagnostic_.external_relative));
+    const gtsam::Vector6 final_to_external = gtsam::Pose3::Logmap(
+        pose_merge_diagnostic_.final_relative_after.between(
+            pose_merge_diagnostic_.external_relative));
+    ROS_INFO_STREAM(
+        "GLIM_CBS_POSE_MERGE_ROW,"
+        << pose_merge_diagnostic_.optimization_pose_index << ","
+        << gtsam::DefaultKeyFormatter(from_key) << "->"
+        << gtsam::DefaultKeyFormatter(to_key) << ","
+        << local_to_external.head<3>().norm() << ","
+        << local_to_external.tail<3>().norm() << ","
+        << final_to_external.head<3>().norm() << ","
+        << final_to_external.tail<3>().norm());
+
+  } catch (const std::exception& e) {
+    ROS_DEBUG_STREAM("GLIM CBS pose-merge post-update diagnostic unavailable: "
+                     << e.what());
+    pose_merge_diagnostic_ = PoseMergeDiagnostic();
   }
 }
 

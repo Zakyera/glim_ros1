@@ -27,6 +27,9 @@
   <arg name="rerun_recording_id" default="m3dgr_dynamic01_glim_live"/>
   <arg name="glim_current_scan_enable" default="true"/>
   <arg name="glim_local_map_enable" default="false"/>
+  <arg name="glim_factor_graph_inspector_enable" default="false"/>
+  <arg name="glim_factor_graph_inspector_stride" default="5"/>
+  <arg name="glim_factor_graph_inspector_context_windows" default="2"/>
 
   <include file="$(find glim_ros)/launch/m3dgr_glim_only_experiment.launch">
     <arg name="bag_path" value="$(arg bag_path)"/>
@@ -45,6 +48,15 @@
     <arg name="use_kimera_rviz" value="$(arg use_kimera_rviz)"/>
     <arg name="kimera_visualize" value="$(arg kimera_visualize)"/>
     <arg name="rerun_world_alignment_enable" value="$(arg rerun_world_alignment_enable)"/>
+    <arg name="glim_factor_graph_inspector_enable"
+         value="$(arg glim_factor_graph_inspector_enable)"/>
+    <arg name="glim_factor_graph_inspector_stride"
+         value="$(arg glim_factor_graph_inspector_stride)"/>
+    <arg name="glim_factor_graph_inspector_context_windows"
+         value="$(arg glim_factor_graph_inspector_context_windows)"/>
+    <arg name="glim_factor_graph_inspector_recording_id"
+         value="$(arg rerun_recording_id)"/>
+    <arg name="glim_factor_graph_inspector_host" value="$(arg rerun_host)"/>
   </include>
 
   <node if="$(arg rerun_visualizer_enable)"

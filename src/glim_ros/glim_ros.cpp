@@ -1,4 +1,5 @@
 #include <glim_ros/cbs_bridge.hpp>
+#include <glim_ros/glim_factor_graph_inspector.hpp>
 #include <glim_ros/glim_ros.hpp>
 
 #include <spdlog/spdlog.h>
@@ -80,6 +81,8 @@ GlimROS::GlimROS(ros::NodeHandle& nh) {
   time_keeper.reset(new glim::TimeKeeper);
   preprocessor.reset(new glim::CloudPreprocessor);
   cbs_bridge.reset(new glim::GlimCbsBridge(nh));
+  factor_graph_inspector.reset(
+      new glim::GlimFactorGraphInspector(nh, cbs_bridge.get()));
 
   // Odometry estimation
   glim::Config config_odometry(glim::GlobalConfig::get_config_path("config_odometry"));
@@ -164,6 +167,9 @@ GlimROS::~GlimROS() {
   thread.join();
   if (cbs_bridge) {
     cbs_bridge->shutdown();
+  }
+  if (factor_graph_inspector) {
+    factor_graph_inspector->shutdown();
   }
 }
 

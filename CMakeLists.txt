@@ -91,6 +91,7 @@ endif()
 add_library(glim_ros
   src/glim_ros/glim_ros.cpp
   src/glim_ros/cbs_bridge.cpp
+  src/glim_ros/glim_factor_graph_inspector.cpp
 )
 target_include_directories(glim_ros PUBLIC
   include

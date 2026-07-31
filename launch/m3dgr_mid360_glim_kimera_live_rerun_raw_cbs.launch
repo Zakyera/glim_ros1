@@ -10,6 +10,34 @@
   <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
   <arg name="rerun_recording_id"
        default="m3dgr_dynamic01_mid360_glim_kimera_cbs_live"/>
+  <arg name="kimera_params_folder"
+       default="$(find kimera_vio)/params/M3DGRMonoOriginal"/>
+  <arg name="glim_factor_graph_inspector_enable" default="false"/>
+  <arg name="glim_factor_graph_inspector_stride" default="5"/>
+  <arg name="glim_dcreg_visualization_stride" default="5"/>
+  <arg name="glim_dcreg_belief_shadow_enable" default="false"/>
+  <arg name="glim_factor_graph_inspector_context_windows" default="2"/>
+  <arg name="kimera_rerun_factor_graph_inspector_enable" default="false"/>
+  <arg name="kimera_rerun_factor_graph_inspector_stride" default="5"/>
+  <arg name="kimera_rerun_factor_graph_inspector_include_smart_factors"
+       default="false"/>
+  <arg name="kimera_rerun_factor_graph_inspector_max_smart_factors"
+       default="1000"/>
+  <arg name="cbs_relative_covariance_matrix_dump_enable" default="false"/>
+  <arg name="cbs_relative_covariance_matrix_dump_limit" default="3"/>
+  <arg name="cbs_relative_covariance_matrix_dump_trace_max" default="0.0"/>
+  <arg name="cbs_active_factor_detail_diagnostic_enable" default="false"/>
+  <arg name="cbs_active_factor_detail_max_rows_per_update" default="1000"/>
+  <arg name="cbs_odom_horizon_sec" default="0.20"/>
+  <arg name="cbs_odom_horizon_tolerance_sec" default="0.06"/>
+  <arg name="glim_cbs_odom_max_horizon_pairs_per_update" default="25"/>
+  <arg name="kimera_cbs_odom_max_horizon_pairs_per_update" default="6"/>
+  <arg name="glim_cbs_mode" default="inject_persistent"/>
+  <arg name="cbs_odom_factor_mode" default="persistent"/>
+  <arg name="glim_cbs_k2g_odom_factor_covariance_scale" default="1.0"/>
+  <arg name="kimera_cbs_l2k_odom_factor_covariance_scale" default="1.0"/>
+  <arg name="glim_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_out"/>
+  <arg name="glim_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_in"/>
 
   <!-- Native MID360 GLIM uses livox_frame while Kimera uses camera_imu_link.
        The static transform below is T_camera_imu_link_livox_frame from the
@@ -27,10 +55,54 @@
     <arg name="shutdown_on_bag_finish" value="$(arg shutdown_on_bag_finish)"/>
     <arg name="rerun_host" value="$(arg rerun_host)"/>
     <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <arg name="kimera_params_folder" value="$(arg kimera_params_folder)"/>
+    <arg name="glim_factor_graph_inspector_enable"
+         value="$(arg glim_factor_graph_inspector_enable)"/>
+    <arg name="glim_factor_graph_inspector_stride"
+         value="$(arg glim_factor_graph_inspector_stride)"/>
+    <arg name="glim_dcreg_visualization_stride"
+         value="$(arg glim_dcreg_visualization_stride)"/>
+    <arg name="glim_dcreg_belief_shadow_enable"
+         value="$(arg glim_dcreg_belief_shadow_enable)"/>
+    <arg name="glim_factor_graph_inspector_context_windows"
+         value="$(arg glim_factor_graph_inspector_context_windows)"/>
+    <arg name="kimera_rerun_factor_graph_inspector_enable"
+         value="$(arg kimera_rerun_factor_graph_inspector_enable)"/>
+    <arg name="kimera_rerun_factor_graph_inspector_stride"
+         value="$(arg kimera_rerun_factor_graph_inspector_stride)"/>
+    <arg name="kimera_rerun_factor_graph_inspector_include_smart_factors"
+         value="$(arg kimera_rerun_factor_graph_inspector_include_smart_factors)"/>
+    <arg name="kimera_rerun_factor_graph_inspector_max_smart_factors"
+         value="$(arg kimera_rerun_factor_graph_inspector_max_smart_factors)"/>
     <arg name="enable_cbs_bridge" value="$(arg enable_cbs_bridge)"/>
-    <arg name="glim_cbs_mode" value="active_window_temporary"/>
-    <arg name="cbs_odom_factor_mode" value="active_window_temporary"/>
+    <arg name="glim_cbs_mode" value="$(arg glim_cbs_mode)"/>
+    <arg name="cbs_odom_factor_mode" value="$(arg cbs_odom_factor_mode)"/>
     <arg name="cbs_odom_covariance_mode" value="schur_relative_between"/>
+    <arg name="cbs_relative_covariance_matrix_dump_enable"
+         value="$(arg cbs_relative_covariance_matrix_dump_enable)"/>
+    <arg name="cbs_relative_covariance_matrix_dump_limit"
+         value="$(arg cbs_relative_covariance_matrix_dump_limit)"/>
+    <arg name="cbs_relative_covariance_matrix_dump_trace_max"
+         value="$(arg cbs_relative_covariance_matrix_dump_trace_max)"/>
+    <arg name="cbs_active_factor_detail_diagnostic_enable"
+         value="$(arg cbs_active_factor_detail_diagnostic_enable)"/>
+    <arg name="cbs_active_factor_detail_max_rows_per_update"
+         value="$(arg cbs_active_factor_detail_max_rows_per_update)"/>
+    <arg name="cbs_odom_horizon_sec" value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="cbs_odom_horizon_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+    <arg name="glim_cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg glim_cbs_odom_max_horizon_pairs_per_update)"/>
+    <arg name="kimera_cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg kimera_cbs_odom_max_horizon_pairs_per_update)"/>
+    <arg name="glim_cbs_k2g_odom_factor_covariance_scale"
+         value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)"/>
+    <arg name="kimera_cbs_l2k_odom_factor_covariance_scale"
+         value="$(arg kimera_cbs_l2k_odom_factor_covariance_scale)"/>
+    <arg name="glim_cbs_odom_belief_in_topic"
+         value="$(arg glim_cbs_odom_belief_in_topic)"/>
+    <arg name="glim_cbs_odom_belief_out_topic"
+         value="$(arg glim_cbs_odom_belief_out_topic)"/>
 
     <arg name="glim_config_path"
          value="/workspace/cbs_gtsam4.3/runs/runtime_configs/config_m3dgr_mid360_native_imu_clean"/>

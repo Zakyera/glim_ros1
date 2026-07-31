@@ -6,6 +6,8 @@
   <arg name="bag_start" default="0.0"/>
   <arg name="bag_duration" default="60.0"/>
   <arg name="shutdown_on_bag_finish" default="false"/>
+  <arg name="ground_truth_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/M3DGR/Dynamic01/Dynamic01.txt"/>
 
   <arg name="kimera_params_folder"
        default="$(find kimera_vio)/params/M3DGRMonoOriginal"/>
@@ -19,9 +21,31 @@
   <arg name="kimera_log_output_path"
        default="/workspace/cbs_gtsam4.3/runs/runtime_kimera_logs"/>
   <arg name="rerun_visualizer_enable" default="false"/>
+  <arg name="rerun_geometry_enable" default="false"/>
+  <arg name="rerun_factor_graph_inspector_enable" default="false"/>
+  <arg name="rerun_factor_graph_inspector_stride" default="5"/>
+  <arg name="rerun_factor_graph_inspector_include_smart_factors"
+       default="false"/>
+  <arg name="rerun_factor_graph_inspector_max_smart_factors" default="1000"/>
   <arg name="rerun_world_alignment_enable" default="true"/>
   <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_recording_id"
+       default="m3dgr_dynamic01_kimera_factor_graph_inspector"/>
+  <arg name="rerun_topic_visualizer_enable" default="false"/>
   <arg name="enable_cbs_bridge" default="false"/>
+  <arg name="cbs_odom_sender_mode" default="time_horizon_window"/>
+  <arg name="cbs_odom_horizon_sec" default="0.20"/>
+  <arg name="cbs_odom_horizon_tolerance_sec" default="0.06"/>
+  <arg name="cbs_odom_max_horizon_pairs_per_update" default="6"/>
+  <arg name="cbs_odom_covariance_mode" default="schur_relative_between"/>
+  <arg name="cbs_relative_covariance_matrix_dump_enable" default="false"/>
+  <arg name="cbs_relative_covariance_matrix_dump_skip" default="0"/>
+  <arg name="cbs_relative_covariance_matrix_dump_limit" default="3"/>
+  <arg name="cbs_relative_covariance_matrix_dump_trace_max" default="0.0"/>
+  <arg name="cbs_active_factor_detail_diagnostic_enable" default="false"/>
+  <arg name="cbs_active_factor_detail_max_rows_per_update" default="1000"/>
+  <arg name="kimera_factor_graph_audit_enable" default="false"/>
+  <arg name="kimera_shadow_acceptance_audit_enable" default="false"/>
 
   <include file="$(find kimera_vio_ros)/launch/kimera_vio_ros_m3dgr_mono.launch">
     <arg name="online" value="true"/>
@@ -36,17 +60,59 @@
     <arg name="log_output" value="$(arg kimera_log_output)"/>
     <arg name="log_output_path" value="$(arg kimera_log_output_path)"/>
     <arg name="rerun_visualizer_enable" value="$(arg rerun_visualizer_enable)"/>
+    <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
     <arg name="rerun_scalar_metrics_enable" value="false"/>
-    <arg name="rerun_geometry_enable" value="false"/>
+    <arg name="rerun_geometry_enable" value="$(arg rerun_geometry_enable)"/>
     <arg name="rerun_host" value="$(arg rerun_host)"/>
     <arg name="rerun_factor_graph_enable" value="false"/>
+    <arg name="rerun_factor_graph_inspector_enable"
+         value="$(arg rerun_factor_graph_inspector_enable)"/>
+    <arg name="rerun_factor_graph_inspector_stride"
+         value="$(arg rerun_factor_graph_inspector_stride)"/>
+    <arg name="rerun_factor_graph_inspector_include_smart_factors"
+         value="$(arg rerun_factor_graph_inspector_include_smart_factors)"/>
+    <arg name="rerun_factor_graph_inspector_max_smart_factors"
+         value="$(arg rerun_factor_graph_inspector_max_smart_factors)"/>
     <arg name="rerun_world_alignment_enable"
          value="$(arg rerun_world_alignment_enable)"/>
     <arg name="cbs_belief_bridge_enable" value="$(arg enable_cbs_bridge)"/>
     <arg name="cbs_backend_enable" value="$(arg enable_cbs_bridge)"/>
     <arg name="cbs_odom_belief_in_topic" value="/m3dgr/kimera_only/disabled_in"/>
     <arg name="cbs_odom_belief_out_topic" value="/m3dgr/kimera_only/disabled_out"/>
+    <arg name="cbs_odom_sender_mode" value="$(arg cbs_odom_sender_mode)"/>
+    <arg name="cbs_odom_horizon_sec" value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="cbs_odom_horizon_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+    <arg name="cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg cbs_odom_max_horizon_pairs_per_update)"/>
+    <arg name="cbs_odom_covariance_mode" value="$(arg cbs_odom_covariance_mode)"/>
+    <arg name="cbs_relative_covariance_matrix_dump_enable"
+         value="$(arg cbs_relative_covariance_matrix_dump_enable)"/>
+    <arg name="cbs_relative_covariance_matrix_dump_skip"
+         value="$(arg cbs_relative_covariance_matrix_dump_skip)"/>
+    <arg name="cbs_relative_covariance_matrix_dump_limit"
+         value="$(arg cbs_relative_covariance_matrix_dump_limit)"/>
+    <arg name="cbs_relative_covariance_matrix_dump_trace_max"
+         value="$(arg cbs_relative_covariance_matrix_dump_trace_max)"/>
+    <arg name="cbs_active_factor_detail_diagnostic_enable"
+         value="$(arg cbs_active_factor_detail_diagnostic_enable)"/>
+    <arg name="cbs_active_factor_detail_max_rows_per_update"
+         value="$(arg cbs_active_factor_detail_max_rows_per_update)"/>
     <arg name="cbs_health_aware_enable" value="false"/>
+    <arg name="kimera_factor_graph_audit_enable"
+         value="$(arg kimera_factor_graph_audit_enable)"/>
+    <arg name="kimera_shadow_acceptance_audit_enable"
+         value="$(arg kimera_shadow_acceptance_audit_enable)"/>
+  </include>
+
+  <include if="$(arg rerun_topic_visualizer_enable)"
+           file="$(find kimera_vio_ros)/launch/m3dgr_clean_kimera_live_rerun_visualizer.launch">
+    <arg name="ground_truth_path" value="$(arg ground_truth_path)"/>
+    <arg name="bag_duration" value="$(arg bag_duration)"/>
+    <arg name="rerun_host" value="$(arg rerun_host)"/>
+    <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <arg name="rerun_world_alignment_enable"
+         value="$(arg rerun_world_alignment_enable)"/>
   </include>
 
   <node if="$(arg play_bag)"

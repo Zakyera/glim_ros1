@@ -1,0 +1,75 @@
+<launch>
+  <arg name="bag_path"
+       default="/workspace/cbs_gtsam4.3/src/datasets/Boreas/boreas-2020-11-26-13-58/raw_window_stationary_276s_60s/boreas_window_stationary_276s_60s_ros1_applanix_imu.bag"/>
+  <arg name="play_bag" default="true"/>
+  <arg name="bag_rate" default="1.0"/>
+  <arg name="bag_start" default="0.0"/>
+  <arg name="bag_duration" default="60.0"/>
+  <arg name="shutdown_on_bag_finish" default="false"/>
+
+  <arg name="kimera_params_folder"
+       default="$(find kimera_vio)/params/BoreasMonoTuned"/>
+  <arg name="use_kimera_rviz" default="false"/>
+  <arg name="kimera_visualize" default="false"/>
+  <arg name="kimera_node_output" default="screen"/>
+  <arg name="kimera_no_incremental_pose" default="false"/>
+  <arg name="kimera_log_output" default="false"/>
+  <arg name="kimera_log_output_path"
+       default="/workspace/cbs_gtsam4.3/runs/runtime_kimera_logs"/>
+  <arg name="kimera_gt_init_enable" default="false"/>
+  <arg name="kimera_gt_topic" default="/boreas/gt_odom_init"/>
+  <arg name="boreas_gt_csv"
+       default="/workspace/cbs_gtsam4.3/src/datasets/Boreas/boreas-2020-11-26-13-58/raw_window_stationary_276s_60s/applanix/gps_post_process.csv"/>
+  <arg name="boreas_gt_init_start_sec" default="1606417276.361235"/>
+  <arg name="rerun_visualizer_enable" default="false"/>
+  <arg name="rerun_world_alignment_enable" default="true"/>
+  <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="enable_cbs_bridge" default="false"/>
+
+  <include file="$(find kimera_vio_ros)/launch/kimera_vio_ros_boreas_mono.launch">
+    <arg name="online" value="true"/>
+    <arg name="should_use_sim_time" value="true"/>
+    <arg name="params_folder" value="$(arg kimera_params_folder)"/>
+    <arg name="use_rviz" value="$(arg use_kimera_rviz)"/>
+    <arg name="visualize" value="$(arg kimera_visualize)"/>
+    <arg name="node_output" value="$(arg kimera_node_output)"/>
+    <arg name="no_incremental_pose" value="$(arg kimera_no_incremental_pose)"/>
+    <arg name="log_output" value="$(arg kimera_log_output)"/>
+    <arg name="log_output_path" value="$(arg kimera_log_output_path)"/>
+    <arg name="gt_topic" value="$(arg kimera_gt_topic)"/>
+    <arg name="rerun_visualizer_enable" value="$(arg rerun_visualizer_enable)"/>
+    <arg name="rerun_scalar_metrics_enable" value="false"/>
+    <arg name="rerun_geometry_enable" value="false"/>
+    <arg name="rerun_host" value="$(arg rerun_host)"/>
+    <arg name="rerun_factor_graph_enable" value="false"/>
+    <arg name="rerun_world_alignment_enable"
+         value="$(arg rerun_world_alignment_enable)"/>
+    <arg name="cbs_belief_bridge_enable" value="$(arg enable_cbs_bridge)"/>
+    <arg name="cbs_backend_enable" value="$(arg enable_cbs_bridge)"/>
+    <arg name="cbs_odom_belief_in_topic" value="/boreas/kimera_only/disabled_in"/>
+    <arg name="cbs_odom_belief_out_topic" value="/boreas/kimera_only/disabled_out"/>
+    <arg name="cbs_health_aware_enable" value="false"/>
+  </include>
+
+  <node if="$(arg kimera_gt_init_enable)"
+        pkg="kimera_vio_ros"
+        type="boreas_gt_init_publisher.py"
+        name="boreas_gt_init_publisher"
+        output="screen">
+    <param name="gps_csv" value="$(arg boreas_gt_csv)"/>
+    <param name="start_sec" value="$(arg boreas_gt_init_start_sec)"/>
+    <param name="topic" value="$(arg kimera_gt_topic)"/>
+    <param name="frame_id" value="map"/>
+    <param name="child_frame_id" value="imu_link"/>
+    <param name="publish_rate_hz" value="20.0"/>
+    <param name="repeat_count" value="200"/>
+  </node>
+
+  <node if="$(arg play_bag)"
+        pkg="rosbag"
+        type="play"
+        name="boreas_bag_play"
+        output="screen"
+        required="$(arg shutdown_on_bag_finish)"
+        args="--clock --rate=$(arg bag_rate) --start=$(arg bag_start) --duration=$(arg bag_duration) $(arg bag_path)"/>
+</launch>

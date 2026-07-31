@@ -19,6 +19,11 @@
   <arg name="glim_input_image_topic" default=""/>
   <arg name="glim_ros_spinner_threads" default="4"/>
   <arg name="glim_timing_enable" default="true"/>
+  <arg name="glim_factor_graph_inspector_enable" default="false"/>
+  <arg name="glim_factor_graph_inspector_stride" default="5"/>
+  <arg name="glim_factor_graph_inspector_context_windows" default="2"/>
+  <arg name="glim_factor_graph_inspector_recording_id" default=""/>
+  <arg name="glim_factor_graph_inspector_host" default="auto"/>
   <arg name="glim_cbs_odometry_topic" default="/glim/cbs/odometry"/>
 
   <arg name="enable_cbs_bridge" default="true"/>
@@ -65,6 +70,16 @@
     <arg name="glim_input_image_topic" value="$(arg glim_input_image_topic)"/>
     <arg name="glim_ros_spinner_threads" value="$(arg glim_ros_spinner_threads)"/>
     <arg name="glim_timing_enable" value="$(arg glim_timing_enable)"/>
+    <arg name="glim_factor_graph_inspector_enable"
+         value="$(arg glim_factor_graph_inspector_enable)"/>
+    <arg name="glim_factor_graph_inspector_stride"
+         value="$(arg glim_factor_graph_inspector_stride)"/>
+    <arg name="glim_factor_graph_inspector_context_windows"
+         value="$(arg glim_factor_graph_inspector_context_windows)"/>
+    <arg name="glim_factor_graph_inspector_recording_id"
+         value="$(arg glim_factor_graph_inspector_recording_id)"/>
+    <arg name="glim_factor_graph_inspector_host"
+         value="$(arg glim_factor_graph_inspector_host)"/>
     <arg name="glim_cbs_bridge_enable" value="$(arg enable_cbs_bridge)"/>
     <arg name="glim_cbs_mode" value="$(arg glim_cbs_mode)"/>
     <arg name="glim_cbs_outgoing_marginal_source"
