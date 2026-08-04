@@ -89,6 +89,7 @@
 	<arg name="glim_cbs_rerun_uncertainty_scale" default="1.25"/>
 	<arg name="glim_ros_spinner_threads" default="4"/>
 	<arg name="glim_timing_enable" default="false"/>
+	<arg name="glim_deterministic_input_event_log_path" default=""/>
 	<arg name="glim_factor_graph_inspector_enable" default="false"/>
 	<arg name="glim_factor_graph_inspector_stride" default="5"/>
 	<arg name="glim_dcreg_visualization_stride" default="5"/>
@@ -97,6 +98,7 @@
 	<arg name="glim_factor_graph_inspector_host" default="auto"/>
 	<node pkg="glim_ros" type="glim_rosnode" name="glim_rosnode" output="screen">
 		<param name="config_path" value="$(arg config_path)" />
+		<param name="deterministic_input_event_log_path" value="$(arg glim_deterministic_input_event_log_path)" />
 		<param name="ros_spinner_threads" value="$(arg glim_ros_spinner_threads)" />
 		<param name="glim_cbs_bridge_enable" value="$(arg glim_cbs_bridge_enable)" />
 		<param name="glim_cbs_mode" value="$(arg glim_cbs_mode)" />

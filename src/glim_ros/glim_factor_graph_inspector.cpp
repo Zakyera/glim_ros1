@@ -350,66 +350,157 @@ class GlimFactorGraphInspector::Impl {
         visualizer_->setTimeNSec(stamp_nsec);
       }
 
-      const std::string root = "glim/dcreg/";
+      const ScanDcregSchurDiagnostics& schur =
+          diagnostics.aggregate_schur;
+      const std::string root = "glim/dcreg_health/";
       visualizer_->drawScalar(root + "status/valid",
                               diagnostics.valid ? 1.0 : 0.0);
       visualizer_->drawScalar(
+          root + "status/reference_ready",
+          diagnostics.reference_ready ? 1.0 : 0.0);
+      visualizer_->drawScalar(
+          root + "status/health_available",
+          diagnostics.health_available ? 1.0 : 0.0);
+      visualizer_->drawScalar(
+          root + "status/registration_converged",
+          diagnostics.registration_converged ? 1.0 : 0.0);
+      visualizer_->drawScalar(
+          root + "status/linear_solve_success",
+          diagnostics.linear_solve_success ? 1.0 : 0.0);
+      visualizer_->drawScalar(
           root + "status/code",
-          static_cast<double>(static_cast<int>(diagnostics.status)));
+          static_cast<double>(static_cast<int>(schur.status)));
       visualizer_->drawScalar(
           root + "status/rotation_negative_eigenvalues",
           static_cast<double>(
-              diagnostics.rotation_negative_eigenvalues));
+              schur.rotation_indefinite_eigenvalues));
       visualizer_->drawScalar(
           root + "status/translation_negative_eigenvalues",
           static_cast<double>(
-              diagnostics.translation_negative_eigenvalues));
+              schur.translation_indefinite_eigenvalues));
       visualizer_->drawScalar(
           root + "rank/eliminated_translation_block",
-          static_cast<double>(diagnostics.translation_block_rank));
+          static_cast<double>(schur.translation_block_rank));
       visualizer_->drawScalar(
           root + "rank/eliminated_rotation_block",
-          static_cast<double>(diagnostics.rotation_block_rank));
+          static_cast<double>(schur.rotation_block_rank));
       visualizer_->drawScalar(root + "condition/rotation",
-                              diagnostics.rotation_condition);
+                              schur.rotation_condition_ratios.maxCoeff());
       visualizer_->drawScalar(root + "condition/translation",
-                              diagnostics.translation_condition);
+                              schur.translation_condition_ratios.maxCoeff());
       visualizer_->drawScalar(root + "condition/threshold",
-                              diagnostics.condition_threshold);
+                              schur.condition_threshold);
+      visualizer_->drawScalar(
+          root + "support/aggregate_hessian_trace",
+          diagnostics.aggregate_hessian.trace);
+      visualizer_->drawScalar(
+          root + "support/aggregate_trace_per_source_point",
+          diagnostics.aggregate_hessian.trace_per_source_point);
+      visualizer_->drawScalar(
+          root + "support/source_point_count",
+          static_cast<double>(diagnostics.source_point_count));
+      visualizer_->drawScalar(
+          root + "runtime/evaluation_ms",
+          diagnostics.evaluation_time_ms);
 
       static const std::array<const char*, 3> mode_names = {
-          "mode_0_weakest", "mode_1", "mode_2_strongest"};
+          "aligned_mode_0", "aligned_mode_1", "aligned_mode_2"};
       static const std::array<const char*, 3> rotation_axis_names = {
           "local_rx", "local_ry", "local_rz"};
       static const std::array<const char*, 3> translation_axis_names = {
           "local_tx", "local_ty", "local_tz"};
       for (int i = 0; i < 3; ++i) {
         visualizer_->drawScalar(
-            root + "eigenvalue/rotation/" + mode_names[i],
-            diagnostics.rotation_eigenvalues[i]);
+            root + "eigenvalue/aligned_rotation/" + mode_names[i],
+            schur.aligned_rotation_eigenvalues[i]);
         visualizer_->drawScalar(
-            root + "eigenvalue/translation/" + mode_names[i],
-            diagnostics.translation_eigenvalues[i]);
+            root + "eigenvalue/aligned_translation/" + mode_names[i],
+            schur.aligned_translation_eigenvalues[i]);
         visualizer_->drawScalar(
-            root + "spectral_ratio/rotation/" + mode_names[i],
-            diagnostics.rotation_spectral_ratios[i]);
+            root + "condition_ratio/rotation/" + mode_names[i],
+            schur.rotation_condition_ratios[i]);
         visualizer_->drawScalar(
-            root + "spectral_ratio/translation/" + mode_names[i],
-            diagnostics.translation_spectral_ratios[i]);
+            root + "condition_ratio/translation/" + mode_names[i],
+            schur.translation_condition_ratios[i]);
         visualizer_->drawScalar(
-            root + "weak_mode/rotation/" + mode_names[i],
-            static_cast<double>(diagnostics.rotation_weak_modes[i]));
+            root + "absolute_mask/rotation/" + mode_names[i],
+            static_cast<double>(
+                schur.absolute_rotation_degenerate_mask[i]));
         visualizer_->drawScalar(
-            root + "weak_mode/translation/" + mode_names[i],
-            static_cast<double>(diagnostics.translation_weak_modes[i]));
+            root + "absolute_mask/translation/" + mode_names[i],
+            static_cast<double>(
+                schur.absolute_translation_degenerate_mask[i]));
         visualizer_->drawScalar(
-            root + "axis_weakness/rotation/" +
-                rotation_axis_names[i],
-            diagnostics.rotation_axis_weakness[i]);
+            root + "relative_mask/rotation/" + mode_names[i],
+            static_cast<double>(
+                diagnostics.relative_rotation_degraded_mask[i]));
         visualizer_->drawScalar(
-            root + "axis_weakness/translation/" +
-                translation_axis_names[i],
-            diagnostics.translation_axis_weakness[i]);
+            root + "relative_mask/translation/" + mode_names[i],
+            static_cast<double>(
+                diagnostics.relative_translation_degraded_mask[i]));
+        visualizer_->drawScalar(
+            root + "health/raw_rotation/" + mode_names[i],
+            diagnostics.rotation_health_raw[i]);
+        visualizer_->drawScalar(
+            root + "health/raw_translation/" + mode_names[i],
+            diagnostics.translation_health_raw[i]);
+        visualizer_->drawScalar(
+            root + "health/smoothed_rotation/" + mode_names[i],
+            diagnostics.rotation_health_smoothed[i]);
+        visualizer_->drawScalar(
+            root + "health/smoothed_translation/" + mode_names[i],
+            diagnostics.translation_health_smoothed[i]);
+        visualizer_->drawScalar(
+            root + "reference/rotation/" + mode_names[i],
+            diagnostics.rotation_reference_ratios[i]);
+        visualizer_->drawScalar(
+            root + "reference/translation/" + mode_names[i],
+            diagnostics.translation_reference_ratios[i]);
+        visualizer_->drawScalar(
+            root + "interpretation/rotation_alignment_confidence/" +
+                mode_names[i],
+            schur.rotation_alignment_confidence[i]);
+        visualizer_->drawScalar(
+            root + "interpretation/translation_alignment_confidence/" +
+                mode_names[i],
+            schur.translation_alignment_confidence[i]);
+        visualizer_->drawScalar(
+            root + "interpretation/rotation_cluster/" + mode_names[i],
+            static_cast<double>(
+                schur.rotation_spectral_cluster_flags[i]));
+        visualizer_->drawScalar(
+            root + "interpretation/translation_cluster/" + mode_names[i],
+            static_cast<double>(
+                schur.translation_spectral_cluster_flags[i]));
+        for (int mode = 0; mode < 3; ++mode) {
+          visualizer_->drawScalar(
+              root + "contribution/rotation/" +
+                  rotation_axis_names[i] + "/" + mode_names[mode],
+              schur.rotation_axis_contribution_ratios(i, mode));
+          visualizer_->drawScalar(
+              root + "contribution/translation/" +
+                  translation_axis_names[i] + "/" + mode_names[mode],
+              schur.translation_axis_contribution_ratios(i, mode));
+        }
+      }
+      for (const auto& factor : diagnostics.per_factor) {
+        const std::string factor_root =
+            root + "support/factor_" +
+            std::to_string(factor.factor_index) + "/";
+        visualizer_->drawScalar(
+            factor_root + "resolution", factor.resolution);
+        visualizer_->drawScalar(
+            factor_root + "inlier_count",
+            static_cast<double>(factor.inlier_count));
+        visualizer_->drawScalar(
+            factor_root + "inlier_fraction",
+            factor.inlier_fraction);
+        visualizer_->drawScalar(
+            factor_root + "initial_cost", factor.initial_cost);
+        visualizer_->drawScalar(
+            factor_root + "final_cost", factor.final_cost);
+        visualizer_->drawScalar(
+            factor_root + "hessian_trace", factor.hessian.trace);
       }
 
       const std::string spatial_root = root + "spatial";
@@ -441,17 +532,21 @@ class GlimFactorGraphInspector::Impl {
            std::to_string(diagnostics.frame_index)},
           false);
       for (int mode = 0; mode < 3; ++mode) {
-        if (diagnostics.rotation_weak_modes[mode] != 0) {
+        if (schur.absolute_rotation_degenerate_mask[mode] != 0) {
           const Eigen::Vector3d world_direction =
               world_rotation *
-              diagnostics.rotation_eigenvectors.col(mode);
+              schur.aligned_rotation_basis.col(mode);
           const gtsam::Point3 endpoint =
               rotation_origin + arrow_length * world_direction;
           std::ostringstream label;
-          label << "weak R" << mode << " local=["
-                << diagnostics.rotation_eigenvectors(0, mode) << ","
-                << diagnostics.rotation_eigenvectors(1, mode) << ","
-                << diagnostics.rotation_eigenvectors(2, mode) << "]";
+          label << "weak rotation mode " << mode << " local=["
+                << schur.aligned_rotation_basis(0, mode) << ","
+                << schur.aligned_rotation_basis(1, mode) << ","
+                << schur.aligned_rotation_basis(2, mode) << "]"
+                << " confidence="
+                << schur.rotation_alignment_confidence[mode]
+                << " clustered="
+                << schur.rotation_spectral_cluster_flags[mode];
           visualizer_->drawLines(
               spatial_root + "/weak_rotation/mode_" +
                   std::to_string(mode),
@@ -467,17 +562,21 @@ class GlimFactorGraphInspector::Impl {
               {label.str()},
               false);
         }
-        if (diagnostics.translation_weak_modes[mode] != 0) {
+        if (schur.absolute_translation_degenerate_mask[mode] != 0) {
           const Eigen::Vector3d world_direction =
               world_rotation *
-              diagnostics.translation_eigenvectors.col(mode);
+              schur.aligned_translation_basis.col(mode);
           const gtsam::Point3 endpoint =
               translation_origin + arrow_length * world_direction;
           std::ostringstream label;
-          label << "weak T" << mode << " local=["
-                << diagnostics.translation_eigenvectors(0, mode) << ","
-                << diagnostics.translation_eigenvectors(1, mode) << ","
-                << diagnostics.translation_eigenvectors(2, mode) << "]";
+          label << "weak translation mode " << mode << " local=["
+                << schur.aligned_translation_basis(0, mode) << ","
+                << schur.aligned_translation_basis(1, mode) << ","
+                << schur.aligned_translation_basis(2, mode) << "]"
+                << " confidence="
+                << schur.translation_alignment_confidence[mode]
+                << " clustered="
+                << schur.translation_spectral_cluster_flags[mode];
           visualizer_->drawLines(
               spatial_root + "/weak_translation/mode_" +
                   std::to_string(mode),

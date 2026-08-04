@@ -1,4 +1,9 @@
 #include <glob.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <optional>
 #include <thread>
 #include <memory>
 #include <iostream>
@@ -64,6 +69,14 @@ int main(int argc, char** argv) {
   ros::init(argc, argv, "glim_rosbag");
   ros::NodeHandle nh("~");
   ros::Publisher clock_pub = nh.advertise<rosgraph_msgs::Clock>("/clock", 1);
+  const bool deterministic_replay =
+    nh.param<bool>("deterministic_replay_enable", false);
+  const double deterministic_wait_timeout =
+    nh.param<double>("deterministic_replay_wait_timeout_sec", 60.0);
+  const double bag_start_offset =
+    nh.param<double>("bag_start_offset_sec", 0.0);
+  const double bag_duration =
+    nh.param<double>("bag_duration_sec", -1.0);
 
   ROS_INFO_STREAM("Starting GLIM");
 
@@ -120,11 +133,43 @@ int main(int argc, char** argv) {
       return false;
     }
 
-    rosbag::View view(bag, rosbag::TopicQuery(topics));
+    rosbag::View complete_view(bag, rosbag::TopicQuery(topics));
+    const ros::Time begin_time =
+      complete_view.getBeginTime() + ros::Duration(bag_start_offset);
+    const ros::Time end_time =
+      bag_duration > 0.0
+        ? begin_time + ros::Duration(bag_duration)
+        : complete_view.getEndTime();
+    rosbag::View view(
+      bag,
+      rosbag::TopicQuery(topics),
+      begin_time,
+      end_time);
 
     SpeedCounter speed_counter(view.getBeginTime(), view.getEndTime());
 
-    // Read messages
+    std::optional<double> pending_scan_end_time;
+    double last_dispatched_imu_time =
+      -std::numeric_limits<double>::infinity();
+    std::uint64_t bag_event_index = 0;
+    const auto stamp_ns = [](const ros::Time& stamp) {
+      return static_cast<std::uint64_t>(stamp.sec) * 1000000000ull +
+             static_cast<std::uint64_t>(stamp.nsec);
+    };
+    const auto flush_pending_frame = [&]() {
+      if (!pending_scan_end_time ||
+          last_dispatched_imu_time < *pending_scan_end_time) {
+        return true;
+      }
+      if (!glim_ros.wait_for_odometry_idle(
+            deterministic_wait_timeout)) {
+        return false;
+      }
+      pending_scan_end_time.reset();
+      return true;
+    };
+
+    // Read messages. rosbag::View preserves bag-index order for equal times.
     for (rosbag::MessageInstance const m : view) {
       if (!ros::ok()) {
         return false;
@@ -141,7 +186,19 @@ int main(int argc, char** argv) {
           const auto& linear_acc = imu_msg->linear_acceleration;
           const auto& angular_vel = imu_msg->angular_velocity;
 
-          glim_ros.insert_imu(stamp, Eigen::Vector3d(linear_acc.x, linear_acc.y, linear_acc.z), Eigen::Vector3d(angular_vel.x, angular_vel.y, angular_vel.z));
+          glim_ros.insert_imu(
+            stamp,
+            Eigen::Vector3d(
+              linear_acc.x, linear_acc.y, linear_acc.z),
+            Eigen::Vector3d(
+              angular_vel.x, angular_vel.y, angular_vel.z),
+            imu_msg->header.seq,
+            stamp_ns(m.getTime()),
+            stamp_ns(imu_msg->header.stamp));
+          last_dispatched_imu_time = stamp;
+          if (deterministic_replay && !flush_pending_frame()) {
+            return false;
+          }
         } else {
           spdlog::error("failed to instantiate IMU message");
         }
@@ -150,8 +207,35 @@ int main(int argc, char** argv) {
       else if (topic == points_topic) {
         const auto points_msg = m.instantiate<sensor_msgs::PointCloud2>();
         if (points_msg) {
+          if (deterministic_replay && pending_scan_end_time) {
+            spdlog::error(
+              "next PointCloud2 arrived before prior scan obtained "
+              "its deterministic IMU coverage");
+            return false;
+          }
           auto raw_points = glim::extract_raw_points(points_msg);
-          glim_ros.insert_frame(raw_points);
+          if (!raw_points) {
+            spdlog::error("failed to extract PointCloud2 fields");
+            return false;
+          }
+          const auto maximum_time = std::max_element(
+            raw_points->times.begin(), raw_points->times.end());
+          const double scan_end_time =
+            raw_points->stamp +
+            (maximum_time == raw_points->times.end()
+               ? 0.0
+               : *maximum_time);
+          glim_ros.insert_frame(
+            raw_points,
+            points_msg->header.seq,
+            stamp_ns(m.getTime()),
+            stamp_ns(points_msg->header.stamp));
+          if (deterministic_replay) {
+            pending_scan_end_time = scan_end_time;
+            if (!flush_pending_frame()) {
+              return false;
+            }
+          }
         } else {
           spdlog::error("failed to instantiate PointCloud2 message");
         }
@@ -198,14 +282,35 @@ int main(int argc, char** argv) {
       clock_msg->clock.nsec = m.getTime().nsec;
       clock_pub.publish(clock_msg);
       ros::spinOnce();
+      ++bag_event_index;
+    }
+
+    if (deterministic_replay) {
+      if (pending_scan_end_time &&
+          last_dispatched_imu_time < *pending_scan_end_time) {
+        spdlog::error(
+          "bag ended before final scan obtained deterministic IMU "
+          "coverage (scan_end={:.9f}, imu={:.9f})",
+          *pending_scan_end_time,
+          last_dispatched_imu_time);
+        return false;
+      }
+      if (!flush_pending_frame()) {
+        return false;
+      }
+      spdlog::info(
+        "deterministic replay consumed {} bag records",
+        bag_event_index);
     }
 
     return true;
   };
 
   // Read all rosbags
+  bool replay_succeeded = true;
   for (const auto& bag_filename : bag_filenames) {
     if (!read_bag(bag_filename, topics)) {
+      replay_succeeded = false;
       break;
     }
   }
@@ -213,5 +318,5 @@ int main(int argc, char** argv) {
   glim_ros.wait(nh.param<bool>("auto_quit", false));
   glim_ros.save("/tmp/dump");
 
-  return 0;
+  return replay_succeeded ? 0 : 2;
 }

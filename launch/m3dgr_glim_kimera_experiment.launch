@@ -11,6 +11,7 @@
   <arg name="m3dgr_livox_driver" default="livox_ros_driver"/>
   <arg name="m3dgr_points_topic" default="/m3dgr/avia/points"/>
   <arg name="m3dgr_points_frame_id" default="livox_avia"/>
+  <arg name="m3dgr_live_livox_conversion_enable" default="true"/>
 
   <arg name="glim_config_path"
        default="/workspace/cbs_gtsam4.3/runs/runtime_configs/config_m3dgr_camera_imu_experimental"/>
@@ -19,6 +20,7 @@
   <arg name="glim_input_image_topic" default=""/>
   <arg name="glim_ros_spinner_threads" default="4"/>
   <arg name="glim_timing_enable" default="true"/>
+  <arg name="glim_deterministic_input_event_log_path" default=""/>
 
   <arg name="kimera_params_folder"
        default="$(find kimera_vio)/params/M3DGRMonoOriginal"/>
@@ -233,7 +235,8 @@
         name="m3dgr_cbs_kimera_to_glim_body_tf"
         args="$(arg m3dgr_kimera_T_glim_x) $(arg m3dgr_kimera_T_glim_y) $(arg m3dgr_kimera_T_glim_z) $(arg m3dgr_kimera_T_glim_qx) $(arg m3dgr_kimera_T_glim_qy) $(arg m3dgr_kimera_T_glim_qz) $(arg m3dgr_kimera_T_glim_qw) $(arg kimera_body_frame_id) $(arg glim_body_frame_id) 100"/>
 
-  <node pkg="m3dgr_tools"
+  <node if="$(arg m3dgr_live_livox_conversion_enable)"
+        pkg="m3dgr_tools"
         type="livox_to_pointcloud2.py"
         name="m3dgr_livox_to_points"
         output="screen">
@@ -250,6 +253,8 @@
     <arg name="glim_input_image_topic" value="$(arg glim_input_image_topic)"/>
     <arg name="glim_ros_spinner_threads" value="$(arg glim_ros_spinner_threads)"/>
     <arg name="glim_timing_enable" value="$(arg glim_timing_enable)"/>
+    <arg name="glim_deterministic_input_event_log_path"
+         value="$(arg glim_deterministic_input_event_log_path)"/>
     <arg name="glim_cbs_bridge_enable" value="$(arg enable_cbs_bridge)"/>
     <arg name="glim_cbs_mode" value="$(arg glim_cbs_mode)"/>
     <arg name="glim_cbs_outgoing_marginal_source"

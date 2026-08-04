@@ -6,6 +6,9 @@
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 
+#include <chrono>
+#include <cmath>
+#include <filesystem>
 #include <ros/package.h>
 
 #include <gtsam_points/optimizers/linearization_hook.hpp>
@@ -73,6 +76,29 @@ GlimROS::GlimROS(ros::NodeHandle& nh) {
   }
 
   keep_raw_points = config_ros.param<bool>("glim_ros", "keep_raw_points", false);
+
+  const std::string input_event_log_path =
+    nh.param<std::string>("deterministic_input_event_log_path", "");
+  if (!input_event_log_path.empty()) {
+    const std::filesystem::path path(input_event_log_path);
+    if (path.has_parent_path()) {
+      std::filesystem::create_directories(path.parent_path());
+    }
+    input_event_stream.open(path, std::ios::out | std::ios::trunc);
+    if (input_event_stream) {
+      input_event_stream
+        << "event_index,event_type,message_stamp_ns,"
+        << "bag_record_stamp_ns,source_sequence\n";
+      input_event_stream.flush();
+      spdlog::info(
+        "deterministic input event logging enabled: {}",
+        input_event_log_path);
+    } else {
+      spdlog::error(
+        "failed to open deterministic input event log: {}",
+        input_event_log_path);
+    }
+  }
 
   // Preprocessing
   imu_time_offset = config_ros.param<double>("glim_ros", "imu_time_offset", 0.0);
@@ -194,7 +220,19 @@ void GlimROS::insert_image(const double stamp, const cv::Mat& image) {
   }
 }
 
-void GlimROS::insert_imu(double stamp, const Eigen::Vector3d& linear_acc, const Eigen::Vector3d& angular_vel) {
+void GlimROS::insert_imu(
+  double stamp,
+  const Eigen::Vector3d& linear_acc,
+  const Eigen::Vector3d& angular_vel,
+  std::uint64_t source_sequence,
+  std::uint64_t bag_record_stamp_ns,
+  std::uint64_t message_stamp_ns) {
+  record_input_event(
+    "IMU",
+    stamp,
+    source_sequence,
+    bag_record_stamp_ns,
+    message_stamp_ns);
   spdlog::trace("IMU: {:.6f}", stamp);
 
   stamp += imu_time_offset;
@@ -210,7 +248,17 @@ void GlimROS::insert_imu(double stamp, const Eigen::Vector3d& linear_acc, const 
   }
 }
 
-void GlimROS::insert_frame(const glim::RawPoints::Ptr& raw_points) {
+void GlimROS::insert_frame(
+  const glim::RawPoints::Ptr& raw_points,
+  std::uint64_t source_sequence,
+  std::uint64_t bag_record_stamp_ns,
+  std::uint64_t message_stamp_ns) {
+  record_input_event(
+    "PointCloud2",
+    raw_points->stamp,
+    source_sequence,
+    bag_record_stamp_ns,
+    message_stamp_ns);
   spdlog::trace("points: {:.6f}", raw_points->stamp);
 
   const bool timing = glim::timing_enabled();
@@ -270,6 +318,43 @@ void GlimROS::insert_frame(const glim::RawPoints::Ptr& raw_points) {
       << workload_before_wait << "," << workload_after_wait << ","
       << wait_loops << ",0");
   }
+}
+
+bool GlimROS::wait_for_odometry_idle(double timeout_sec) {
+  const auto start = std::chrono::steady_clock::now();
+  while (odometry_estimation->workload() > 0) {
+    if (std::chrono::duration<double>(
+          std::chrono::steady_clock::now() - start).count() >
+        timeout_sec) {
+      spdlog::error(
+        "deterministic replay timed out waiting for odometry idle "
+        "(workload={})",
+        odometry_estimation->workload());
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::microseconds(100));
+  }
+  return true;
+}
+
+void GlimROS::record_input_event(
+  const char* event_type,
+  double stamp,
+  std::uint64_t source_sequence,
+  std::uint64_t bag_record_stamp_ns,
+  std::uint64_t message_stamp_ns) {
+  if (!input_event_stream) {
+    return;
+  }
+  if (message_stamp_ns == 0) {
+    message_stamp_ns = static_cast<std::uint64_t>(
+      std::llround(stamp * 1.0e9));
+  }
+  std::lock_guard<std::mutex> lock(input_event_mutex);
+  input_event_stream
+    << input_event_index++ << ',' << event_type << ','
+    << message_stamp_ns << ',' << bag_record_stamp_ns << ','
+    << source_sequence << '\n';
 }
 
 void GlimROS::loop() {

@@ -8,10 +8,14 @@
   <arg name="bag_start" default="0.0"/>
   <arg name="shutdown_on_bag_finish" default="false"/>
   <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_visualizer_enable" default="false"/>
+  <arg name="rerun_world_alignment_enable" default="false"/>
   <arg name="rerun_recording_id"
        default="m3dgr_dynamic01_mid360_glim_kimera_cbs_live"/>
   <arg name="kimera_params_folder"
        default="$(find kimera_vio)/params/M3DGRMonoOriginal"/>
+  <arg name="glim_config_path"
+       default="/workspace/cbs_gtsam4.3/runs/runtime_configs/config_m3dgr_mid360_native_imu_clean"/>
   <arg name="glim_factor_graph_inspector_enable" default="false"/>
   <arg name="glim_factor_graph_inspector_stride" default="5"/>
   <arg name="glim_dcreg_visualization_stride" default="5"/>
@@ -54,6 +58,10 @@
     <arg name="bag_start" value="$(arg bag_start)"/>
     <arg name="shutdown_on_bag_finish" value="$(arg shutdown_on_bag_finish)"/>
     <arg name="rerun_host" value="$(arg rerun_host)"/>
+    <arg name="rerun_visualizer_enable"
+         value="$(arg rerun_visualizer_enable)"/>
+    <arg name="rerun_world_alignment_enable"
+         value="$(arg rerun_world_alignment_enable)"/>
     <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
     <arg name="kimera_params_folder" value="$(arg kimera_params_folder)"/>
     <arg name="glim_factor_graph_inspector_enable"
@@ -105,7 +113,7 @@
          value="$(arg glim_cbs_odom_belief_out_topic)"/>
 
     <arg name="glim_config_path"
-         value="/workspace/cbs_gtsam4.3/runs/runtime_configs/config_m3dgr_mid360_native_imu_clean"/>
+         value="$(arg glim_config_path)"/>
     <arg name="m3dgr_livox_input_topic" value="/livox/mid360/lidar"/>
     <arg name="m3dgr_livox_driver" value="livox_ros_driver2"/>
     <arg name="m3dgr_points_topic" value="/m3dgr/mid360/points"/>
