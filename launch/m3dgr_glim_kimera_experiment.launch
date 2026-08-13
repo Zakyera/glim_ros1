@@ -203,6 +203,7 @@
   <arg name="glim_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_in"/>
   <arg name="kimera_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_in"/>
   <arg name="kimera_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_out"/>
+  <arg name="kimera_dcreg_shadow_config_file" default=""/>
   <arg name="glim_cbs_odometry_topic" default="/glim/cbs/odometry"/>
 
   <!--
@@ -472,6 +473,8 @@
          value="$(arg kimera_cbs_odom_belief_in_topic)"/>
     <arg name="cbs_odom_belief_out_topic"
          value="$(arg kimera_cbs_odom_belief_out_topic)"/>
+    <arg name="dcreg_shadow_config_file"
+         value="$(arg kimera_dcreg_shadow_config_file)"/>
     <arg name="cbs_external_pose_frame_id" value="$(arg glim_body_frame_id)"/>
     <arg name="cbs_external_belief_timestamp_tolerance_sec"
          value="$(arg kimera_belief_timestamp_tolerance_sec)"/>

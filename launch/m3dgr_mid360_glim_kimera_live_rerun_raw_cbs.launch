@@ -42,6 +42,7 @@
   <arg name="kimera_cbs_l2k_odom_factor_covariance_scale" default="1.0"/>
   <arg name="glim_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_out"/>
   <arg name="glim_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_in"/>
+  <arg name="kimera_dcreg_shadow_config_file" default=""/>
 
   <!-- Native MID360 GLIM uses livox_frame while Kimera uses camera_imu_link.
        The static transform below is T_camera_imu_link_livox_frame from the
@@ -111,6 +112,8 @@
          value="$(arg glim_cbs_odom_belief_in_topic)"/>
     <arg name="glim_cbs_odom_belief_out_topic"
          value="$(arg glim_cbs_odom_belief_out_topic)"/>
+    <arg name="kimera_dcreg_shadow_config_file"
+         value="$(arg kimera_dcreg_shadow_config_file)"/>
 
     <arg name="glim_config_path"
          value="$(arg glim_config_path)"/>
