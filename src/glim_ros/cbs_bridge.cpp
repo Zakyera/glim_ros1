@@ -1,4 +1,5 @@
 #include <glim_ros/cbs_bridge.hpp>
+#include <glim_ros/dcreg_edge_metadata.hpp>
 
 #include <aria_viz/visualizer_rerun.h>
 #include <cbs/utils/relative_pose_covariance.h>
@@ -639,6 +640,8 @@ GlimCbsBridge::GlimCbsBridge(ros::NodeHandle& private_nh) : nh_(private_nh) {
   belief_pub_ =
       nh_.advertise<liorf::pose_odom_belief_array>(belief_out_topic_, 50);
   odom_pub_ = nh_.advertise<nav_msgs::Odometry>(odometry_topic_, 10);
+  dcreg_edge_metadata_ = dcreg_edge_metadata::Publisher::create(
+      nh_, static_cast<std::uint8_t>(self_agent_id_));
   if (receive_start_delay_sec_ > 0.0) {
     clock_sub_ = nh_.subscribe<rosgraph_msgs::Clock>(
         "/clock",
@@ -676,6 +679,9 @@ GlimCbsBridge::~GlimCbsBridge() {
 }
 
 void GlimCbsBridge::shutdown() {
+  if (dcreg_edge_metadata_) {
+    dcreg_edge_metadata_->shutdown();
+  }
   if (callbacks_registered_) {
     OdometryEstimationCallbacks::on_smoother_update.remove(
         smoother_update_callback_id_);
@@ -2684,6 +2690,9 @@ void GlimCbsBridge::publishOutgoingBeliefs(
   if (!msg.beliefs.empty()) {
     belief_pub_.publish(msg);
     outgoing_total_.fetch_add(msg.beliefs.size(), std::memory_order_relaxed);
+    if (dcreg_edge_metadata_) {
+      dcreg_edge_metadata_->enqueueBeliefArray(msg, pose_timestamps_sec_);
+    }
   }
   const double publish_ms = timing ? timing_elapsed_ms(publish_start) : 0.0;
   if (timing) {

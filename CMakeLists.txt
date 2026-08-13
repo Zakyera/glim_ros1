@@ -91,8 +91,12 @@ endif()
 add_library(glim_ros
   src/glim_ros/glim_ros.cpp
   src/glim_ros/cbs_bridge.cpp
+  src/glim_ros/dcreg_edge_metadata_core.cpp
+  src/glim_ros/dcreg_edge_metadata_publisher.cpp
+  src/glim_ros/sha256.cpp
   src/glim_ros/glim_factor_graph_inspector.cpp
 )
+add_dependencies(glim_ros ${catkin_EXPORTED_TARGETS})
 target_include_directories(glim_ros PUBLIC
   include
   ${catkin_INCLUDE_DIRS}
@@ -113,6 +117,16 @@ target_link_libraries(glim_ros
   aria_viz
 )
 target_compile_definitions(glim_ros PUBLIC GLIM_USE_OPENCV)
+
+if(CATKIN_ENABLE_TESTING)
+  catkin_add_gtest(dcreg_edge_metadata_test
+    test/dcreg_edge_metadata_test.cpp
+  )
+  if(TARGET dcreg_edge_metadata_test)
+    add_dependencies(dcreg_edge_metadata_test ${catkin_EXPORTED_TARGETS})
+    target_link_libraries(dcreg_edge_metadata_test glim_ros gtest_main)
+  endif()
+endif()
 
 add_library(rviz_viewer SHARED
   src/glim_ros/rviz_viewer.cpp

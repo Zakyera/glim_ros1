@@ -35,6 +35,9 @@ class IncrementalFixedLagSmootherExtWithFallback;
 namespace glim {
 
 struct OdometryTimingStatus;
+namespace dcreg_edge_metadata {
+class Publisher;
+}
 
 class GlimCbsBridge {
  public:
@@ -267,6 +270,7 @@ class GlimCbsBridge {
   ros::Subscriber clock_sub_;
   ros::Publisher belief_pub_;
   ros::Publisher odom_pub_;
+  std::unique_ptr<dcreg_edge_metadata::Publisher> dcreg_edge_metadata_;
 
   cbs::AgentId self_agent_id_ = static_cast<cbs::AgentId>('g');
   cbs::AgentId peer_agent_id_ = static_cast<cbs::AgentId>('k');
