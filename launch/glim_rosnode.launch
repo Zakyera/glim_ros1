@@ -21,6 +21,7 @@
 		<arg name="glim_cbs_relative_covariance_matrix_dump_enable" default="false"/>
 		<arg name="glim_cbs_relative_covariance_matrix_dump_limit" default="3"/>
 		<arg name="glim_cbs_relative_covariance_matrix_dump_trace_max" default="0.0"/>
+		<arg name="glim_cbs_relative_covariance_matrix_dump_edge_filter" default=""/>
 		<arg name="glim_cbs_odom_duration_gate_enable" default="false"/>
 		<arg name="glim_cbs_odom_duration_tolerance_sec" default="0.06"/>
 		<arg name="glim_cbs_odom_duration_ratio_min" default="0.5"/>
@@ -118,6 +119,7 @@
 			<param name="glim_cbs_relative_covariance_matrix_dump_enable" value="$(arg glim_cbs_relative_covariance_matrix_dump_enable)" />
 			<param name="glim_cbs_relative_covariance_matrix_dump_limit" value="$(arg glim_cbs_relative_covariance_matrix_dump_limit)" />
 			<param name="glim_cbs_relative_covariance_matrix_dump_trace_max" value="$(arg glim_cbs_relative_covariance_matrix_dump_trace_max)" />
+			<param name="glim_cbs_relative_covariance_matrix_dump_edge_filter" value="$(arg glim_cbs_relative_covariance_matrix_dump_edge_filter)" />
 			<param name="glim_cbs_odom_duration_gate_enable" value="$(arg glim_cbs_odom_duration_gate_enable)" />
 			<param name="glim_cbs_odom_duration_tolerance_sec" value="$(arg glim_cbs_odom_duration_tolerance_sec)" />
 			<param name="glim_cbs_odom_duration_ratio_min" value="$(arg glim_cbs_odom_duration_ratio_min)" />

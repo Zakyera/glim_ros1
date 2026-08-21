@@ -762,6 +762,57 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
   private_nh.param<double>("glim_cbs_relative_covariance_matrix_dump_trace_max",
                            relative_covariance_matrix_dump_trace_max_,
                            relative_covariance_matrix_dump_trace_max_);
+  std::string relative_covariance_matrix_dump_edge_filter;
+  private_nh.param<std::string>(
+      "glim_cbs_relative_covariance_matrix_dump_edge_filter",
+      relative_covariance_matrix_dump_edge_filter,
+      relative_covariance_matrix_dump_edge_filter);
+  if (!relative_covariance_matrix_dump_edge_filter.empty()) {
+    relative_covariance_matrix_dump_every_occurrence_ =
+        relative_covariance_matrix_dump_edge_filter == "*";
+    if (relative_covariance_matrix_dump_every_occurrence_) {
+      ROS_INFO_STREAM(
+          "GLIM covariance audit will dump every rolling edge publication "
+          "until the diagnostic limit is reached");
+    }
+    std::istringstream edge_stream(
+        relative_covariance_matrix_dump_edge_filter);
+    std::string edge_token;
+    while (!relative_covariance_matrix_dump_every_occurrence_ &&
+           std::getline(edge_stream, edge_token, ';')) {
+      const size_t separator = edge_token.find(':');
+      if (separator == std::string::npos) {
+        ROS_WARN_STREAM(
+            "Ignoring malformed covariance audit edge filter token: "
+            << edge_token);
+        continue;
+      }
+      try {
+        size_t from_end = 0u;
+        size_t to_end = 0u;
+        const size_t from_index = std::stoull(
+            edge_token.substr(0u, separator), &from_end);
+        const std::string to_token = edge_token.substr(separator + 1u);
+        const size_t to_index = std::stoull(to_token, &to_end);
+        if (from_end != separator || to_end != to_token.size()) {
+          throw std::invalid_argument("trailing characters");
+        }
+        relative_covariance_matrix_dump_edge_filter_.emplace(from_index,
+                                                              to_index);
+      } catch (const std::exception& e) {
+        ROS_WARN_STREAM(
+            "Ignoring malformed covariance audit edge filter token "
+            << edge_token << ": " << e.what());
+      }
+    }
+    if (!relative_covariance_matrix_dump_every_occurrence_) {
+      ROS_INFO_STREAM(
+          "GLIM covariance audit edge filter contains "
+          << relative_covariance_matrix_dump_edge_filter_.size()
+          << " stable edge(s); every rolling publication of those edges will "
+             "be dumped until the diagnostic limit is reached");
+    }
+  }
 
   try {
     Config config(GlobalConfig::get_config_path("config_odometry"));
@@ -2922,13 +2973,31 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
           relative_covariance_matrix_dump_trace_max_ <= 0.0 ||
           covariance_result.traceSchurRelativeNew() <=
               relative_covariance_matrix_dump_trace_max_;
+      const auto edge_indices = std::make_pair(
+          poseIndex(from_key), poseIndex(to_key));
+      const bool matrix_dump_edge_ok =
+          relative_covariance_matrix_dump_every_occurrence_ ||
+          relative_covariance_matrix_dump_edge_filter_.empty() ||
+          relative_covariance_matrix_dump_edge_filter_.count(edge_indices) !=
+              0u;
+      const bool matrix_dump_edge_already_seen =
+          !relative_covariance_matrix_dump_every_occurrence_ &&
+          relative_covariance_matrix_dump_edge_filter_.empty() &&
+          relative_covariance_matrix_dumped_edges_.count(
+              std::make_pair(from_key, to_key)) != 0u;
       if (relative_covariance_matrix_dump_enable_ &&
           matrix_dump_trace_ok &&
+          matrix_dump_edge_ok && !matrix_dump_edge_already_seen &&
           (relative_covariance_matrix_dump_limit_ < 0 ||
            relative_covariance_matrix_dump_count_ <
                static_cast<size_t>(
                    relative_covariance_matrix_dump_limit_))) {
         const size_t sample_index = relative_covariance_matrix_dump_count_++;
+        if (!relative_covariance_matrix_dump_every_occurrence_ &&
+            relative_covariance_matrix_dump_edge_filter_.empty()) {
+          relative_covariance_matrix_dumped_edges_.insert(
+              std::make_pair(from_key, to_key));
+        }
         for (const auto& [label, matrix] :
              cbs::relative_pose_covariance::matrixDumpRows(
                  covariance_result)) {

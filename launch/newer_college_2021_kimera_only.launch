@@ -1,0 +1,91 @@
+<launch>
+  <!-- Newer College 2021 Multi-Camera, Maths-Easy, Kimera standalone baseline. -->
+  <arg name="bag_part0"
+       default="/workspace/cbs_gtsam4.3/src/datasets/newer/2021-ouster-os0-128-alphasense/collection 3 - maths institute/2021-04-07-13-49-03_0-math-easy.bag"/>
+  <arg name="bag_part1"
+       default="/workspace/cbs_gtsam4.3/src/datasets/newer/2021-ouster-os0-128-alphasense/collection 3 - maths institute/2021-04-07-13-52-31_1-math-easy.bag"/>
+  <arg name="play_bag" default="true"/>
+  <arg name="bag_rate" default="1.0"/>
+  <arg name="bag_start" default="0.0"/>
+  <!-- The two official bag parts span 215.999 s in total. -->
+  <arg name="bag_duration" default="216.0"/>
+  <arg name="bag_delay" default="3.0"/>
+  <arg name="shutdown_on_bag_finish" default="true"/>
+
+  <!-- Stream into an already-running Rerun viewer; never spawn a viewer here. -->
+  <arg name="rerun_visualizer_enable" default="true"/>
+  <arg name="rerun_host"
+       default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_recording_id"
+       default="newer_college_maths_easy_kimera_cbs_off_live"/>
+  <arg name="rerun_image_max_hz" default="5.0"/>
+
+  <arg name="kimera_params_folder"
+       default="$(find kimera_vio)/params/NewerCollege2021Stereo"/>
+  <arg name="kimera_log_output" default="false"/>
+  <arg name="kimera_log_output_path"
+       default="/workspace/cbs_gtsam4.3/runs/runtime_kimera_logs/newer_college_2021_maths_easy"/>
+
+  <include file="$(find kimera_vio_ros)/launch/kimera_vio_ros_newer_college_2021_stereo.launch">
+    <arg name="online" value="true"/>
+    <arg name="should_use_sim_time" value="true"/>
+    <arg name="params_folder" value="$(arg kimera_params_folder)"/>
+    <arg name="log_output" value="$(arg kimera_log_output)"/>
+    <arg name="log_output_path" value="$(arg kimera_log_output_path)"/>
+    <arg name="use_rviz" value="false"/>
+    <arg name="visualize" value="false"/>
+    <arg name="rerun_visualizer_enable"
+         value="$(arg rerun_visualizer_enable)"/>
+    <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <arg name="rerun_host" value="$(arg rerun_host)"/>
+    <arg name="rerun_scalar_metrics_enable" value="true"/>
+    <arg name="rerun_geometry_enable" value="true"/>
+    <arg name="rerun_factor_graph_enable" value="true"/>
+    <arg name="rerun_factor_graph_inspector_enable" value="true"/>
+    <arg name="rerun_factor_graph_inspector_topology_enable" value="true"/>
+    <arg name="rerun_factor_graph_inspector_stride" value="5"/>
+    <arg name="rerun_factor_graph_inspector_include_smart_factors"
+         value="false"/>
+    <arg name="rerun_factor_graph_inspector_max_smart_factors" value="1000"/>
+    <arg name="rerun_world_alignment_enable" value="true"/>
+    <arg name="cbs_belief_bridge_enable" value="false"/>
+    <arg name="cbs_backend_enable" value="false"/>
+    <arg name="cbs_health_aware_enable" value="false"/>
+  </include>
+
+  <node if="$(arg rerun_visualizer_enable)"
+        pkg="kimera_vio_ros"
+        type="rerun_image_visualizer_node"
+        name="newer_college_kimera_left_rerun_image_visualizer"
+        output="screen">
+    <param name="rerun_host" value="$(arg rerun_host)"/>
+    <param name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <param name="image_topic"
+           value="/alphasense_driver_ros/cam1/compressed"/>
+    <param name="image_entity_path" value="video/front_left/image"/>
+    <param name="image_max_hz" value="$(arg rerun_image_max_hz)"/>
+    <param name="image_queue_size" value="30"/>
+  </node>
+
+  <node if="$(arg rerun_visualizer_enable)"
+        pkg="kimera_vio_ros"
+        type="rerun_image_visualizer_node"
+        name="newer_college_kimera_right_rerun_image_visualizer"
+        output="screen">
+    <param name="rerun_host" value="$(arg rerun_host)"/>
+    <param name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <param name="image_topic"
+           value="/alphasense_driver_ros/cam0/compressed"/>
+    <param name="image_entity_path" value="video/front_right/image"/>
+    <param name="image_max_hz" value="$(arg rerun_image_max_hz)"/>
+    <param name="image_queue_size" value="30"/>
+  </node>
+
+  <node if="$(arg play_bag)"
+        pkg="rosbag"
+        type="play"
+        name="newer_college_maths_easy_bag_play"
+        output="screen"
+        required="$(arg shutdown_on_bag_finish)"
+        args="--quiet --clock --rate=$(arg bag_rate) --start=$(arg bag_start) --duration=$(arg bag_duration) --delay=$(arg bag_delay) &quot;$(arg bag_part0)&quot; &quot;$(arg bag_part1)&quot; --topics /alphasense_driver_ros/imu /alphasense_driver_ros/cam0/compressed /alphasense_driver_ros/cam1/compressed"/>
+</launch>

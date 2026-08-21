@@ -1,0 +1,111 @@
+<launch>
+  <!-- Newer College 2021 Multi-Camera, Maths-Easy, GLIM standalone baseline. -->
+  <arg name="bag_part0"
+       default="/workspace/cbs_gtsam4.3/src/datasets/newer/2021-ouster-os0-128-alphasense/collection 3 - maths institute/2021-04-07-13-49-03_0-math-easy.bag"/>
+  <arg name="bag_part1"
+       default="/workspace/cbs_gtsam4.3/src/datasets/newer/2021-ouster-os0-128-alphasense/collection 3 - maths institute/2021-04-07-13-52-31_1-math-easy.bag"/>
+  <arg name="play_bag" default="true"/>
+  <arg name="bag_rate" default="1.0"/>
+  <arg name="bag_start" default="0.0"/>
+  <!-- The two official bag parts span 215.999 s in total. -->
+  <arg name="bag_duration" default="216.0"/>
+  <arg name="bag_delay" default="3.0"/>
+  <arg name="shutdown_on_bag_finish" default="true"/>
+
+  <!-- Stream into an already-running Rerun viewer; never spawn a viewer here. -->
+  <arg name="rerun_visualizer_enable" default="true"/>
+  <arg name="rerun_host"
+       default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_recording_id"
+       default="newer_college_maths_easy_glim_cbs_off_live"/>
+  <arg name="rerun_world_alignment_enable" default="true"/>
+  <arg name="rerun_current_scan_enable" default="true"/>
+  <arg name="rerun_local_map_enable" default="false"/>
+  <arg name="rerun_image_max_hz" default="5.0"/>
+  <arg name="glim_factor_graph_inspector_enable" default="true"/>
+  <arg name="glim_factor_graph_inspector_stride" default="5"/>
+  <arg name="glim_factor_graph_inspector_context_windows" default="2"/>
+
+  <arg name="glim_config_path"
+       default="$(find glim)/config_newer_college_2021_cpu"/>
+
+  <param name="use_sim_time" value="true"/>
+
+  <include file="$(find glim_ros)/launch/glim_rosnode.launch">
+    <arg name="config_path" value="$(arg glim_config_path)"/>
+    <arg name="glim_input_imu_topic" value="/alphasense_driver_ros/imu"/>
+    <arg name="glim_input_points_topic" value="/os_cloud_node/points"/>
+    <arg name="glim_input_image_topic" value=""/>
+    <arg name="glim_ros_spinner_threads" value="4"/>
+    <arg name="glim_timing_enable" value="true"/>
+
+    <!-- Standalone means no belief publication, reception, or CBS factors. -->
+    <arg name="glim_cbs_bridge_enable" value="false"/>
+    <arg name="glim_cbs_health_aware_enable" value="false"/>
+    <arg name="glim_cbs_rerun_visualizer_enable" value="false"/>
+    <arg name="glim_factor_graph_inspector_enable"
+         value="$(eval arg('rerun_visualizer_enable') and arg('glim_factor_graph_inspector_enable'))"/>
+    <arg name="glim_factor_graph_inspector_stride"
+         value="$(arg glim_factor_graph_inspector_stride)"/>
+    <arg name="glim_factor_graph_inspector_context_windows"
+         value="$(arg glim_factor_graph_inspector_context_windows)"/>
+    <arg name="glim_factor_graph_inspector_recording_id"
+         value="$(arg rerun_recording_id)"/>
+    <arg name="glim_factor_graph_inspector_host" value="$(arg rerun_host)"/>
+    <arg name="glim_dcreg_belief_shadow_enable" value="false"/>
+  </include>
+
+  <node if="$(arg rerun_visualizer_enable)"
+        pkg="kimera_vio_ros"
+        type="rerun_topic_visualizer_node"
+        name="newer_college_glim_rerun_topic_visualizer"
+        output="screen">
+    <param name="rerun_host" value="$(arg rerun_host)"/>
+    <param name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <param name="publish_rate_hz" value="10.0"/>
+    <param name="world_alignment_enable"
+           value="$(arg rerun_world_alignment_enable)"/>
+    <param name="max_trajectory_len" value="10000"/>
+
+    <param name="liorf_odom_topic" value="/glim_ros/odom"/>
+    <param name="secondary_entity_prefix" value="glim"/>
+    <param name="secondary_frame_name" value="imu_sensor_frame"/>
+    <param name="secondary_uncertainty_scale" value="1.25"/>
+    <param name="kimera_odom_topic"
+           value="/newer_college/glim_only/unused_kimera_odom"/>
+    <param name="publish_raw_kimera_enable" value="false"/>
+    <param name="publish_secondary_enable" value="false"/>
+    <param name="publish_aligned_kimera_enable" value="false"/>
+    <param name="kimera_landmarks_enable" value="false"/>
+
+    <param name="liorf_point_clouds_enable" value="true"/>
+    <param name="liorf_current_scan_enable"
+           value="$(arg rerun_current_scan_enable)"/>
+    <param name="liorf_local_map_enable"
+           value="$(arg rerun_local_map_enable)"/>
+    <param name="liorf_local_map_topic" value="/glim_ros/map"/>
+    <param name="liorf_current_scan_topic" value="/glim_ros/points"/>
+
+    <param name="image_stream_enable" value="true"/>
+    <param name="image_topic"
+           value="/alphasense_driver_ros/cam1/compressed"/>
+    <param name="image_entity_path" value="video/front_left/image"/>
+    <param name="image_max_hz" value="$(arg rerun_image_max_hz)"/>
+    <param name="image_queue_size" value="30"/>
+
+    <!-- No CBS metrics and no dataset-specific GT parser in this live view. -->
+    <param name="cbs_metrics_enable" value="false"/>
+    <param name="accumulated_covariance_enable" value="false"/>
+    <param name="lag_scalars_enable" value="false"/>
+    <param name="ground_truth_enable" value="false"/>
+    <param name="publish_common_aligned_overlay_enable" value="false"/>
+  </node>
+
+  <node if="$(arg play_bag)"
+        pkg="rosbag"
+        type="play"
+        name="newer_college_maths_easy_bag_play"
+        output="screen"
+        required="$(arg shutdown_on_bag_finish)"
+        args="--quiet --clock --rate=$(arg bag_rate) --start=$(arg bag_start) --duration=$(arg bag_duration) --delay=$(arg bag_delay) &quot;$(arg bag_part0)&quot; &quot;$(arg bag_part1)&quot; --topics /alphasense_driver_ros/imu /alphasense_driver_ros/cam1/compressed /os_cloud_node/points"/>
+</launch>

@@ -287,6 +287,11 @@ class GlimCbsBridge {
   int relative_covariance_matrix_dump_limit_ = 3;
   double relative_covariance_matrix_dump_trace_max_ = 0.0;
   mutable size_t relative_covariance_matrix_dump_count_ = 0u;
+  mutable std::set<std::pair<gtsam::Key, gtsam::Key>>
+      relative_covariance_matrix_dumped_edges_;
+  std::set<std::pair<size_t, size_t>>
+      relative_covariance_matrix_dump_edge_filter_;
+  bool relative_covariance_matrix_dump_every_occurrence_ = false;
 
   double smoother_lag_sec_ = 5.0;
   double timestamp_tolerance_sec_ = 0.12;
