@@ -1,0 +1,298 @@
+<launch>
+  <!--
+    Newer College 2021 Maths-Easy, persistent bidirectional CBS.
+
+    This launch starts only the two estimators and the cam4 decoder.  Bag
+    playback, recording, evaluation, and the combined Rerun visualizer remain
+    under the experiment runner so they can be started and stopped reliably.
+
+    Estimator parity contract with the verified CBS-off baseline:
+      GLIM   : optimized GPU Ouster profile, Ouster IMU + OS0-128 points
+      Kimera : physical cam4 mono profile, nr_states=50, numOptimize=1
+  -->
+
+  <arg name="glim_config_path"
+       default="/workspace/cbs_gtsam4.3/clean_glim_ws/src/glim/config_newer_college_2021_gpu_ouster_optimized"/>
+  <arg name="kimera_params_folder"
+       default="/workspace/cbs_gtsam4.3/runs/newer_college_maths_easy_kimera_cam4_lag50_20260820/profiles/cam4_lag50_numopt1"/>
+  <arg name="kimera_runtime_output_path"
+       default="/workspace/cbs_gtsam4.3/runs/runtime_kimera_logs/newer_college_2021_maths_easy_cbs_on"/>
+
+  <arg name="glim_input_imu_topic" default="/os_cloud_node/imu"/>
+  <arg name="glim_input_points_topic" default="/os_cloud_node/points"/>
+  <arg name="kimera_input_imu_topic" default="/alphasense_driver_ros/imu"/>
+  <arg name="kimera_camera_compressed_topic"
+       default="/alphasense_driver_ros/cam4/compressed"/>
+  <arg name="kimera_camera_raw_topic"
+       default="/newer_college/cam4/image_raw"/>
+  <arg name="kimera_camera_skip_initial_frames" default="2"/>
+
+  <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_recording_id"
+       default="newer_college_maths_easy_glim_kimera_cbs_on"/>
+  <arg name="glim_factor_graph_inspector_enable" default="true"/>
+  <arg name="glim_factor_graph_inspector_stride" default="1"/>
+  <arg name="glim_factor_graph_inspector_context_windows" default="2"/>
+  <arg name="glim_factor_graph_inspector_full_history_enable" default="true"/>
+  <arg name="kimera_factor_graph_inspector_enable" default="true"/>
+  <arg name="kimera_factor_graph_inspector_stride" default="5"/>
+
+  <!-- Canonical persistent CBS settings inherited from the M3DGR campaign. -->
+  <arg name="enable_cbs_bridge" default="true"/>
+  <arg name="enable_cbs_backend" default="true"/>
+  <arg name="cbs_belief_receive_start_delay_sec" default="20.0"/>
+  <arg name="glim_belief_timestamp_tolerance_sec" default="0.12"/>
+  <arg name="kimera_belief_timestamp_tolerance_sec" default="0.20"/>
+  <arg name="cbs_belief_exchange_window_size" default="25"/>
+  <arg name="cbs_odom_sender_mode" default="time_horizon_window"/>
+  <arg name="cbs_odom_covariance_mode" default="schur_relative_between"/>
+  <arg name="cbs_odom_duration_gate_enable" default="true"/>
+  <arg name="cbs_odom_duration_tolerance_sec" default="0.06"/>
+  <arg name="cbs_odom_duration_ratio_min" default="0.5"/>
+  <arg name="cbs_odom_duration_ratio_max" default="2.0"/>
+  <arg name="cbs_odom_horizon_sec" default="0.20"/>
+  <arg name="cbs_odom_horizon_tolerance_sec" default="0.06"/>
+  <arg name="cbs_odom_max_horizon_pairs_per_update" default="25"/>
+  <arg name="cbs_odom_unmatched_retry_max_age_sec" default="5.0"/>
+  <arg name="cbs_odom_unmatched_retry_max_beliefs" default="500"/>
+  <arg name="cbs_health_aware_enable" default="false"/>
+  <arg name="glim_cbs_k2g_odom_factor_covariance_scale" default="1.0"/>
+  <arg name="kimera_cbs_g2k_odom_factor_covariance_scale" default="1.0"/>
+
+  <arg name="glim_cbs_odom_belief_in_topic"
+       default="/kimera/cbs/odom_belief_out"/>
+  <arg name="glim_cbs_odom_belief_out_topic"
+       default="/kimera/cbs/odom_belief_in"/>
+  <arg name="kimera_cbs_odom_belief_in_topic"
+       default="/kimera/cbs/odom_belief_in"/>
+  <arg name="kimera_cbs_odom_belief_out_topic"
+       default="/kimera/cbs/odom_belief_out"/>
+
+  <!--
+    The bag contains no TF.  Oxford supplies T_as-imu_os-imu below, so publish
+    imu_sensor_frame -> os_imu explicitly.  Kimera uses this transform to
+    convert its Alphasense-IMU relative beliefs into GLIM's Ouster-IMU frame
+    before exchange, and back again on reception.
+  -->
+  <arg name="kimera_body_frame_id" default="imu_sensor_frame"/>
+  <arg name="glim_body_frame_id" default="os_imu"/>
+  <arg name="newer_college_cbs_body_frame_tf_enable" default="true"/>
+  <arg name="kimera_T_glim_x" default="-0.051"/>
+  <arg name="kimera_T_glim_y" default="-0.021"/>
+  <arg name="kimera_T_glim_z" default="-0.041"/>
+  <arg name="kimera_T_glim_qx" default="1.0"/>
+  <arg name="kimera_T_glim_qy" default="0.0"/>
+  <arg name="kimera_T_glim_qz" default="0.0"/>
+  <arg name="kimera_T_glim_qw" default="0.0"/>
+
+  <param name="use_sim_time" value="true"/>
+
+  <node if="$(arg newer_college_cbs_body_frame_tf_enable)"
+        pkg="tf"
+        type="static_transform_publisher"
+        name="newer_college_cbs_kimera_to_glim_body_tf"
+        args="$(arg kimera_T_glim_x) $(arg kimera_T_glim_y) $(arg kimera_T_glim_z) $(arg kimera_T_glim_qx) $(arg kimera_T_glim_qy) $(arg kimera_T_glim_qz) $(arg kimera_T_glim_qw) $(arg kimera_body_frame_id) $(arg glim_body_frame_id) 100"/>
+
+  <node pkg="kimera_vio_ros"
+        type="compressed_to_raw_bridge.py"
+        name="newer_college_cam4_compressed_bridge"
+        output="screen">
+    <param name="input_topic" value="$(arg kimera_camera_compressed_topic)"/>
+    <param name="output_topic" value="$(arg kimera_camera_raw_topic)"/>
+    <param name="output_encoding" value="mono8"/>
+    <param name="queue_size" value="30"/>
+    <param name="skip_initial_frames"
+           value="$(arg kimera_camera_skip_initial_frames)"/>
+  </node>
+
+  <include file="$(find glim_ros)/launch/glim_rosnode.launch">
+    <arg name="config_path" value="$(arg glim_config_path)"/>
+    <arg name="glim_input_imu_topic" value="$(arg glim_input_imu_topic)"/>
+    <arg name="glim_input_points_topic" value="$(arg glim_input_points_topic)"/>
+    <arg name="glim_input_image_topic" value=""/>
+    <arg name="glim_ros_spinner_threads" value="4"/>
+    <arg name="glim_timing_enable" value="true"/>
+
+    <arg name="glim_cbs_bridge_enable" value="$(arg enable_cbs_bridge)"/>
+    <arg name="glim_cbs_mode" value="inject_persistent"/>
+    <arg name="glim_cbs_outgoing_marginal_source" value="direct"/>
+    <arg name="glim_cbs_odom_belief_in_topic"
+         value="$(arg glim_cbs_odom_belief_in_topic)"/>
+    <arg name="glim_cbs_odom_belief_out_topic"
+         value="$(arg glim_cbs_odom_belief_out_topic)"/>
+    <arg name="glim_cbs_child_frame_id" value="$(arg glim_body_frame_id)"/>
+    <arg name="glim_cbs_belief_timestamp_tolerance_sec"
+         value="$(arg glim_belief_timestamp_tolerance_sec)"/>
+    <arg name="glim_cbs_belief_receive_start_delay_sec"
+         value="$(arg cbs_belief_receive_start_delay_sec)"/>
+    <arg name="glim_cbs_belief_exchange_window_size"
+         value="$(arg cbs_belief_exchange_window_size)"/>
+    <arg name="glim_cbs_odom_sender_mode" value="$(arg cbs_odom_sender_mode)"/>
+    <arg name="glim_cbs_odom_receiver_match_mode" value="duration_aware_edge"/>
+    <arg name="glim_cbs_odom_covariance_mode"
+         value="$(arg cbs_odom_covariance_mode)"/>
+    <arg name="glim_cbs_odom_duration_gate_enable"
+         value="$(arg cbs_odom_duration_gate_enable)"/>
+    <arg name="glim_cbs_odom_duration_tolerance_sec"
+         value="$(arg cbs_odom_duration_tolerance_sec)"/>
+    <arg name="glim_cbs_odom_duration_ratio_min"
+         value="$(arg cbs_odom_duration_ratio_min)"/>
+    <arg name="glim_cbs_odom_duration_ratio_max"
+         value="$(arg cbs_odom_duration_ratio_max)"/>
+    <arg name="glim_cbs_odom_horizon_sec" value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="glim_cbs_odom_horizon_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+    <arg name="glim_cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg cbs_odom_max_horizon_pairs_per_update)"/>
+    <arg name="glim_cbs_odom_unmatched_retry_max_age_sec"
+         value="$(arg cbs_odom_unmatched_retry_max_age_sec)"/>
+    <arg name="glim_cbs_odom_unmatched_retry_max_beliefs"
+         value="$(arg cbs_odom_unmatched_retry_max_beliefs)"/>
+    <arg name="glim_cbs_wait_for_receiver_covariance_linearization_enable"
+         value="false"/>
+    <arg name="glim_cbs_k2g_odom_factor_covariance_scale"
+         value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)"/>
+    <arg name="glim_cbs_health_aware_enable"
+         value="$(arg cbs_health_aware_enable)"/>
+    <arg name="glim_dcreg_belief_shadow_enable" value="false"/>
+    <arg name="glim_cbs_rerun_visualizer_enable" value="false"/>
+
+    <arg name="glim_factor_graph_inspector_enable"
+         value="$(arg glim_factor_graph_inspector_enable)"/>
+    <arg name="glim_factor_graph_inspector_stride"
+         value="$(arg glim_factor_graph_inspector_stride)"/>
+    <arg name="glim_factor_graph_inspector_context_windows"
+         value="$(arg glim_factor_graph_inspector_context_windows)"/>
+    <arg name="glim_factor_graph_inspector_full_history_enable"
+         value="$(arg glim_factor_graph_inspector_full_history_enable)"/>
+    <arg name="glim_factor_graph_inspector_recording_id"
+         value="$(arg rerun_recording_id)"/>
+    <arg name="glim_factor_graph_inspector_host" value="$(arg rerun_host)"/>
+  </include>
+
+  <!--
+    Keep the Kimera invocation identical in shape to the verified CBS-off
+    baseline.  A direct node avoids the unused pose_graph_tools_ros RViz
+    dependency of the generic upstream launch file.
+  -->
+  <node name="kimera_vio_ros_node"
+        pkg="kimera_vio_ros"
+        type="kimera_vio_ros_node"
+        output="screen"
+        ns="kimera_vio_ros"
+        required="true"
+        args="--use_lcd=false
+              --vocabulary_path=$(find kimera_vio)/vocabulary/ORBvoc.yml
+              --flagfile=$(arg kimera_params_folder)/flags/Mesher.flags
+              --flagfile=$(arg kimera_params_folder)/flags/VioBackend.flags
+              --flagfile=$(arg kimera_params_folder)/flags/RegularVioBackend.flags
+              --flagfile=$(arg kimera_params_folder)/flags/Visualizer3D.flags
+              --use_external_odometry=false
+              --do_coarse_imu_camera_temporal_sync=false
+              --do_fine_imu_camera_temporal_sync=false
+              --lcd_no_optimize=false
+              --lcd_no_detection=false
+              --depth_image_mask=
+              --logtostderr=1
+              --colorlogtostderr=1
+              --log_prefix=1
+              --minloglevel=0
+              --v=0
+              --log_output=false
+              --log_euroc_gt_data=false
+              --output_path=$(arg kimera_runtime_output_path)
+              --lcd_disable_stereo_match_depth_check=false
+              --no_incremental_pose=false
+              --viz_type=2
+              --visualize=true
+              --cbs_use_bpsam_for_local_belief_covariance=false
+              --cbs_use_local_smoother_for_belief_covariance=true
+              --cbs_use_persistent_bpsam_sidecar_for_belief_covariance=false
+              --cbs_use_persistent_bpsam_for_main_backend=false
+              --cbs_log_covariance_sanity_diff=false
+              --cbs_backend_enable=$(arg enable_cbs_backend)
+              --cbs_enable_soft_reset=true
+              --cbs_use_raw_previous_belief_gate=false
+              --cbs_reject_first_message=true
+              --cbs_use_temporary_cbs_linear_factors=false
+              --cbs_odom_factor_mode=persistent
+              --cbs_odom_covariance_mode=$(arg cbs_odom_covariance_mode)
+              --cbs_l2k_odom_factor_covariance_scale=$(arg kimera_cbs_g2k_odom_factor_covariance_scale)
+              --cbs_external_belief_timestamp_tolerance_sec=$(arg kimera_belief_timestamp_tolerance_sec)
+              --cbs_odom_unmatched_retry_max_age_sec=$(arg cbs_odom_unmatched_retry_max_age_sec)
+              --cbs_odom_unmatched_retry_max_beliefs=$(arg cbs_odom_unmatched_retry_max_beliefs)
+              --cbs_odom_sender_mode=$(arg cbs_odom_sender_mode)
+              --cbs_odom_requesting_agent_id=g
+              --cbs_external_odom_duration_gate_enable=$(arg cbs_odom_duration_gate_enable)
+              --cbs_external_odom_duration_tolerance_sec=$(arg cbs_odom_duration_tolerance_sec)
+              --cbs_external_odom_duration_ratio_min=$(arg cbs_odom_duration_ratio_min)
+              --cbs_external_odom_duration_ratio_max=$(arg cbs_odom_duration_ratio_max)
+              --cbs_odom_horizon_sec=$(arg cbs_odom_horizon_sec)
+              --cbs_odom_horizon_tolerance_sec=$(arg cbs_odom_horizon_tolerance_sec)
+              --cbs_odom_max_horizon_pairs_per_update=$(arg cbs_odom_max_horizon_pairs_per_update)
+              --cbs_health_aware_enable=$(arg cbs_health_aware_enable)
+              --cbs_relative_covariance_matrix_dump_enable=false
+              --cbs_active_factor_detail_diagnostic_enable=false
+              --cbs_d_reset=0.1">
+    <param name="image_transport" value="raw"/>
+    <param name="params_folder_path" value="$(arg kimera_params_folder)"/>
+    <param name="sensor_params_folder_path" value=""/>
+    <param name="online_run" value="true"/>
+    <param name="use_lcd" value="false"/>
+    <param name="robot_id" value="0"/>
+    <param name="use_external_odom" value="false"/>
+    <param name="force_same_image_timestamp" value="true"/>
+    <param name="bow_batch_size" value="1"/>
+    <param name="bow_skip_num" value="1"/>
+    <param name="publish_vlc_frames" value="false"/>
+
+    <param name="cbs_belief_bridge_enable" value="$(arg enable_cbs_bridge)"/>
+    <param name="cbs_odom_belief_in_topic"
+           value="$(arg kimera_cbs_odom_belief_in_topic)"/>
+    <param name="cbs_odom_belief_out_topic"
+           value="$(arg kimera_cbs_odom_belief_out_topic)"/>
+    <param name="cbs_belief_forward_queue_limit" value="800"/>
+    <param name="cbs_belief_receive_start_delay_sec"
+           value="$(arg cbs_belief_receive_start_delay_sec)"/>
+    <param name="cbs_external_pose_frame_id" value="$(arg glim_body_frame_id)"/>
+
+    <param name="rerun_visualizer_enable" value="false"/>
+    <param name="rerun_factor_graph_inspector_enable"
+           value="$(arg kimera_factor_graph_inspector_enable)"/>
+    <param name="rerun_factor_graph_inspector_topology_enable" value="true"/>
+    <param name="rerun_factor_graph_inspector_stride"
+           value="$(arg kimera_factor_graph_inspector_stride)"/>
+    <param name="rerun_factor_graph_inspector_stream_enable" value="true"/>
+    <param name="rerun_factor_graph_inspector_include_smart_factors"
+           value="false"/>
+    <param name="rerun_factor_graph_inspector_max_smart_factors" value="20"/>
+    <param name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <param name="rerun_host" value="$(arg rerun_host)"/>
+
+    <param name="odom_frame_id" value="odom"/>
+    <param name="base_link_frame_id" value="$(arg kimera_body_frame_id)"/>
+    <param name="map_frame_id" value="map"/>
+    <param name="left_cam_frame_id" value="cam4_sensor_frame"/>
+    <param name="right_cam_frame_id" value="cam4_sensor_frame"/>
+    <param name="log_gt_data" value="false"/>
+    <param name="use_rviz" value="true"/>
+    <param name="use_lcd_registration_server" value="false"/>
+
+    <remap from="left_cam/image_raw" to="$(arg kimera_camera_raw_topic)"/>
+    <remap from="imu" to="$(arg kimera_input_imu_topic)"/>
+    <remap from="odometry" to="odometry"/>
+    <remap from="imu_bias" to="imu_bias"/>
+    <remap from="optimized_trajectory" to="optimized_trajectory"/>
+    <remap from="pose_graph" to="pose_graph"/>
+    <remap from="mesh" to="mesh"/>
+    <remap from="frontend_stats" to="frontend_stats"/>
+    <remap from="debug_mesh_img/image_raw" to="debug_mesh_img/image_raw"/>
+    <remap from="feature_tracks/image_raw" to="feature_tracks/image_raw"/>
+    <remap from="time_horizon_pointcloud" to="time_horizon_pointcloud"/>
+
+    <param name="velocity_det_threshold" value="0.1"/>
+    <param name="position_det_threshold" value="0.3"/>
+    <param name="stereo_ransac_threshold" value="20"/>
+    <param name="mono_ransac_threshold" value="30"/>
+  </node>
+</launch>

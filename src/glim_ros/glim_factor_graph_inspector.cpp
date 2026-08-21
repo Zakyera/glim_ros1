@@ -232,6 +232,10 @@ class GlimFactorGraphInspector::Impl {
     private_nh.param<int>("glim_factor_graph_inspector_context_windows",
                           context_windows_,
                           2);
+    private_nh.param<bool>(
+        "glim_factor_graph_inspector_full_history_enable",
+        full_history_enable_,
+        false);
     private_nh.param<std::string>("glim_factor_graph_inspector_recording_id",
                                   recording_id_,
                                   "");
@@ -276,7 +280,9 @@ class GlimFactorGraphInspector::Impl {
     ROS_INFO_STREAM("GLIM factor graph inspector enabled. recording_id='"
                     << recording_id_ << "', stride=" << publish_stride_
                     << ", dcreg_stride=" << dcreg_publish_stride_
-                    << ", context_windows=" << context_windows_ << ".");
+                    << ", context_windows=" << context_windows_
+                    << ", full_history="
+                    << (full_history_enable_ ? "true" : "false") << ".");
   }
 
   ~Impl() { shutdown(); }
@@ -761,9 +767,10 @@ class GlimFactorGraphInspector::Impl {
     const size_t context_limit = std::max<size_t>(
         2u,
         static_cast<size_t>(context_windows_) * active_poses.size());
-    const size_t context_begin = trajectory_history_.size() > context_limit
-                                     ? trajectory_history_.size() - context_limit
-                                     : 0u;
+    const size_t context_begin =
+        !full_history_enable_ && trajectory_history_.size() > context_limit
+            ? trajectory_history_.size() - context_limit
+            : 0u;
     if (trajectory_history_.size() - context_begin > 1u) {
       std::vector<gtsam::Pose3> context(
           trajectory_history_.begin() +
@@ -985,6 +992,7 @@ class GlimFactorGraphInspector::Impl {
   int publish_stride_ = 5;
   int dcreg_publish_stride_ = 5;
   int context_windows_ = 2;
+  bool full_history_enable_ = false;
   int update_callback_id_ = -1;
   int finish_callback_id_ = -1;
   int dcreg_callback_id_ = -1;

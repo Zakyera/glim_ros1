@@ -25,6 +25,7 @@
   <arg name="glim_factor_graph_inspector_enable" default="true"/>
   <arg name="glim_factor_graph_inspector_stride" default="5"/>
   <arg name="glim_factor_graph_inspector_context_windows" default="2"/>
+  <arg name="glim_factor_graph_inspector_full_history_enable" default="true"/>
 
   <arg name="glim_config_path"
        default="$(find glim)/config_newer_college_2021_cpu"/>
@@ -49,6 +50,8 @@
          value="$(arg glim_factor_graph_inspector_stride)"/>
     <arg name="glim_factor_graph_inspector_context_windows"
          value="$(arg glim_factor_graph_inspector_context_windows)"/>
+    <arg name="glim_factor_graph_inspector_full_history_enable"
+         value="$(arg glim_factor_graph_inspector_full_history_enable)"/>
     <arg name="glim_factor_graph_inspector_recording_id"
          value="$(arg rerun_recording_id)"/>
     <arg name="glim_factor_graph_inspector_host" value="$(arg rerun_host)"/>
