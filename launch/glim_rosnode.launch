@@ -35,6 +35,8 @@
 		<arg name="glim_cbs_k2g_odom_factor_covariance_scale" default="1.0"/>
 		<arg name="glim_cbs_active_factor_detail_log_enable" default="false"/>
 		<arg name="glim_cbs_active_factor_detail_max_rows_per_update" default="1000"/>
+		<arg name="glim_cbs_receiver_local_competition_audit_max_samples" default="0"/>
+		<arg name="glim_cbs_receiver_local_competition_audit_stride" default="1"/>
 	<arg name="glim_cbs_health_aware_enable" default="false"/>
 	<arg name="glim_cbs_health_sender_enable" default="true"/>
 	<arg name="glim_cbs_health_receiver_nis_enable" default="true"/>
@@ -134,6 +136,8 @@
 				<param name="glim_cbs_k2g_odom_factor_covariance_scale" value="$(arg glim_cbs_k2g_odom_factor_covariance_scale)" />
 				<param name="glim_cbs_active_factor_detail_log_enable" value="$(arg glim_cbs_active_factor_detail_log_enable)" />
 				<param name="glim_cbs_active_factor_detail_max_rows_per_update" value="$(arg glim_cbs_active_factor_detail_max_rows_per_update)" />
+				<param name="glim_cbs_receiver_local_competition_audit_max_samples" value="$(arg glim_cbs_receiver_local_competition_audit_max_samples)" />
+				<param name="glim_cbs_receiver_local_competition_audit_stride" value="$(arg glim_cbs_receiver_local_competition_audit_stride)" />
 			<param name="glim_cbs_health_aware_enable" value="$(arg glim_cbs_health_aware_enable)" />
 			<param name="glim_cbs_health_sender_enable" value="$(arg glim_cbs_health_sender_enable)" />
 			<param name="glim_cbs_health_receiver_nis_enable" value="$(arg glim_cbs_health_receiver_nis_enable)" />

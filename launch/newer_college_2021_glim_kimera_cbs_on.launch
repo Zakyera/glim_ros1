@@ -36,6 +36,10 @@
   <arg name="glim_factor_graph_inspector_full_history_enable" default="true"/>
   <arg name="kimera_factor_graph_inspector_enable" default="true"/>
   <arg name="kimera_factor_graph_inspector_stride" default="5"/>
+  <arg name="glim_receiver_local_competition_audit_max_samples" default="0"/>
+  <arg name="glim_receiver_local_competition_audit_stride" default="1"/>
+  <arg name="kimera_receiver_local_competition_audit_max_samples" default="0"/>
+  <arg name="kimera_receiver_local_competition_audit_stride" default="1"/>
 
   <!-- Canonical persistent CBS settings inherited from the M3DGR campaign. -->
   <arg name="enable_cbs_bridge" default="true"/>
@@ -156,6 +160,10 @@
          value="$(arg cbs_health_aware_enable)"/>
     <arg name="glim_dcreg_belief_shadow_enable" value="false"/>
     <arg name="glim_cbs_rerun_visualizer_enable" value="false"/>
+    <arg name="glim_cbs_receiver_local_competition_audit_max_samples"
+         value="$(arg glim_receiver_local_competition_audit_max_samples)"/>
+    <arg name="glim_cbs_receiver_local_competition_audit_stride"
+         value="$(arg glim_receiver_local_competition_audit_stride)"/>
 
     <arg name="glim_factor_graph_inspector_enable"
          value="$(arg glim_factor_graph_inspector_enable)"/>
@@ -233,6 +241,8 @@
               --cbs_health_aware_enable=$(arg cbs_health_aware_enable)
               --cbs_relative_covariance_matrix_dump_enable=false
               --cbs_active_factor_detail_diagnostic_enable=false
+              --cbs_covariance_exchange_audit_max_samples=$(arg kimera_receiver_local_competition_audit_max_samples)
+              --cbs_covariance_exchange_audit_stride=$(arg kimera_receiver_local_competition_audit_stride)
               --cbs_d_reset=0.1">
     <param name="image_transport" value="raw"/>
     <param name="params_folder_path" value="$(arg kimera_params_folder)"/>

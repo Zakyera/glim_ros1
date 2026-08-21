@@ -184,6 +184,12 @@ class GlimCbsBridge {
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
       const gtsam::Values& new_values,
       gtsam::NonlinearFactorGraph* new_factors);
+  void logReceiverLocalCompetition(
+      const MatchedBelief& matched,
+      const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+      const gtsam::Values& new_values,
+      const gtsam::NonlinearFactorGraph& pending_factors,
+      const gtsam::Matrix6& inserted_covariance);
   bool appendActiveWindowTemporaryFactor(
       const MatchedBelief& matched,
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
@@ -313,6 +319,10 @@ class GlimCbsBridge {
   double relax_factor_ = 0.0;
   bool active_factor_detail_log_enable_ = false;
   size_t active_factor_detail_max_rows_per_update_ = 1000u;
+  size_t receiver_local_competition_audit_max_samples_ = 0u;
+  size_t receiver_local_competition_audit_stride_ = 1u;
+  size_t receiver_local_competition_audit_count_ = 0u;
+  size_t receiver_local_competition_audit_seen_count_ = 0u;
   size_t max_trajectory_len_ = 2000u;
   cbs::health_aware::Params health_sender_params_;
   cbs::health_aware::Params health_receiver_params_;
@@ -335,6 +345,9 @@ class GlimCbsBridge {
   std::deque<IncomingBelief> incoming_;
   std::deque<MatchedBelief> deferred_matched_beliefs_;
   std::set<EdgeId> injected_edges_;
+  std::set<EdgeId> receiver_local_competition_audit_seen_edges_;
+  std::vector<gtsam::NonlinearFactor::shared_ptr>
+      persistent_external_factors_;
   std::map<ReceiverEdgeId, ActiveWindowExternalFactor>
       active_window_external_factors_;
   std::vector<PendingActiveWindowExternalFactor>

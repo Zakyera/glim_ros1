@@ -9,6 +9,7 @@
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/slam/dataset.h>
 #include <gtsam/nonlinear/ISAM2Params.h>
+#include <gtsam/nonlinear/Marginals.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam_points/optimizers/incremental_fixed_lag_smoother_with_fallback.hpp>
 #include <glim/odometry/callbacks.hpp>
@@ -499,6 +500,44 @@ struct FactorInfluenceSummary {
   }
 };
 
+std::string receiverLocalFactorCategory(
+    const gtsam::NonlinearFactor& factor) {
+  const std::string type_name = demangledTypeName(typeid(factor));
+  if (type_name.find("LinearContainerFactor") != std::string::npos) {
+    return "marginal_prior";
+  }
+  if (type_name.find("IntegratedVGICP") != std::string::npos ||
+      type_name.find("GICP") != std::string::npos) {
+    return "lidar";
+  }
+  if (type_name.find("ImuFactor") != std::string::npos) {
+    return "imu";
+  }
+  if (type_name.find("DampingFactor") != std::string::npos) {
+    return "damping";
+  }
+  if (type_name.find("PriorFactor") != std::string::npos) {
+    return "prior";
+  }
+  if (type_name.find("BetweenFactor") != std::string::npos) {
+    bool has_pose = false;
+    bool has_bias = false;
+    for (const gtsam::Key key : factor.keys()) {
+      const char chr = static_cast<char>(gtsam::Symbol(key).chr());
+      has_pose = has_pose || chr == 'x';
+      has_bias = has_bias || chr == 'b';
+    }
+    if (has_bias) {
+      return "bias_between";
+    }
+    if (has_pose) {
+      return "pose_between_local";
+    }
+    return "between_other";
+  }
+  return "other";
+}
+
 void logOdomPreinjectionResidualRow(cbs::AgentId receiver_agent,
                                     cbs::AgentId source_agent,
                                     gtsam::Key from_pose_key,
@@ -885,6 +924,27 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
       active_factor_detail_max_rows > 0
           ? static_cast<size_t>(active_factor_detail_max_rows)
           : 0u;
+  int receiver_local_competition_audit_max_samples =
+      static_cast<int>(receiver_local_competition_audit_max_samples_);
+  private_nh.param<int>(
+      "glim_cbs_receiver_local_competition_audit_max_samples",
+      receiver_local_competition_audit_max_samples,
+      receiver_local_competition_audit_max_samples);
+  receiver_local_competition_audit_max_samples_ =
+      receiver_local_competition_audit_max_samples > 0
+          ? static_cast<size_t>(
+                receiver_local_competition_audit_max_samples)
+          : 0u;
+  int receiver_local_competition_audit_stride =
+      static_cast<int>(receiver_local_competition_audit_stride_);
+  private_nh.param<int>(
+      "glim_cbs_receiver_local_competition_audit_stride",
+      receiver_local_competition_audit_stride,
+      receiver_local_competition_audit_stride);
+  receiver_local_competition_audit_stride_ =
+      receiver_local_competition_audit_stride > 0
+          ? static_cast<size_t>(receiver_local_competition_audit_stride)
+          : 1u;
   cbs::health_aware::Params common_health_params;
   private_nh.param<bool>("glim_cbs_health_aware_enable",
                          common_health_params.enable,
@@ -2347,6 +2407,7 @@ bool GlimCbsBridge::appendExternalFactor(
   gtsam::NonlinearFactor::shared_ptr factor;
   double covariance_trace = std::numeric_limits<double>::quiet_NaN();
   gtsam::Pose3 measured_from_to;
+  gtsam::Matrix6 inserted_covariance = gtsam::Matrix6::Identity();
   if (!buildExternalFactor(
           matched,
           smoother,
@@ -2354,12 +2415,20 @@ bool GlimCbsBridge::appendExternalFactor(
           &factor,
           &covariance_trace,
           "persistent_odom_applied",
-          &measured_from_to) ||
+          &measured_from_to,
+          &inserted_covariance) ||
       !factor) {
     return false;
   }
   try {
+    logReceiverLocalCompetition(
+        matched, smoother, new_values, *new_factors, inserted_covariance);
     new_factors->push_back(factor);
+    if (receiver_local_competition_audit_max_samples_ > 0u &&
+        receiver_local_competition_audit_count_ <
+            receiver_local_competition_audit_max_samples_) {
+      persistent_external_factors_.push_back(factor);
+    }
     capturePoseMergeDiagnostic(
         matched, smoother, new_values, measured_from_to);
     ROS_INFO_STREAM(
@@ -2378,6 +2447,251 @@ bool GlimCbsBridge::appendExternalFactor(
     ROS_WARN_STREAM("GLIM CBS failed to append external odometry factor: "
                     << e.what());
     return false;
+  }
+}
+
+void GlimCbsBridge::logReceiverLocalCompetition(
+    const MatchedBelief& matched,
+    const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
+    const gtsam::Values& new_values,
+    const gtsam::NonlinearFactorGraph& pending_factors,
+    const gtsam::Matrix6& inserted_covariance) {
+  if (receiver_local_competition_audit_max_samples_ == 0u ||
+      receiver_local_competition_audit_count_ >=
+          receiver_local_competition_audit_max_samples_) {
+    return;
+  }
+
+  const EdgeId edge_id = edgeId(matched);
+  if (!receiver_local_competition_audit_seen_edges_.insert(edge_id).second) {
+    return;
+  }
+  const size_t seen_index = receiver_local_competition_audit_seen_count_++;
+  if (seen_index % std::max<size_t>(
+                       1u, receiver_local_competition_audit_stride_) !=
+      0u) {
+    return;
+  }
+
+  const size_t sample_index = receiver_local_competition_audit_count_;
+  try {
+    gtsam::Values audit_values = smoother.calculateEstimate();
+    for (const auto& key_value : new_values) {
+      if (!audit_values.exists(key_value.key)) {
+        audit_values.insert(key_value.key, key_value.value);
+      }
+    }
+
+    std::unordered_set<const gtsam::NonlinearFactor*> external_factors;
+    external_factors.reserve(persistent_external_factors_.size() +
+                             active_window_external_factors_.size());
+    for (const auto& factor : persistent_external_factors_) {
+      if (factor) {
+        external_factors.insert(factor.get());
+      }
+    }
+    for (const auto& [receiver_edge, tracked] :
+         active_window_external_factors_) {
+      (void)receiver_edge;
+      if (tracked.factor) {
+        external_factors.insert(tracked.factor.get());
+      }
+    }
+
+    struct LocalFactorGroup {
+      size_t count = 0u;
+      size_t touching_count = 0u;
+      double error_sum = 0.0;
+      size_t error_count = 0u;
+      double touching_hessian_frobenius_sum = 0.0;
+      size_t touching_hessian_count = 0u;
+    };
+    using LocalFactorGroupKey = std::pair<std::string, std::string>;
+    std::map<LocalFactorGroupKey, LocalFactorGroup> groups;
+    gtsam::NonlinearFactorGraph local_graph;
+    const auto append_local_factors =
+        [&](const gtsam::NonlinearFactorGraph& graph) {
+          for (const auto& factor : graph) {
+            if (!factor || external_factors.count(factor.get()) > 0u ||
+                !valuesContainFactorKeys(audit_values, *factor)) {
+              continue;
+            }
+            local_graph.push_back(factor);
+            const std::string category = receiverLocalFactorCategory(*factor);
+            const std::string exact_type = demangledTypeName(typeid(*factor));
+            LocalFactorGroup& group = groups[{category, exact_type}];
+            ++group.count;
+            const double error = factorErrorOrNan(*factor, audit_values);
+            if (std::isfinite(error)) {
+              ++group.error_count;
+              group.error_sum += error;
+            }
+            const bool touches_from =
+                factorTouchesKey(*factor, matched.local_from_key);
+            const bool touches_to =
+                factorTouchesKey(*factor, matched.local_to_key);
+            if (touches_from || touches_to) {
+              ++group.touching_count;
+              const double hessian_frobenius =
+                  factorPoseHessianFrobeniusOrNan(*factor,
+                                                  audit_values,
+                                                  matched.local_from_key,
+                                                  matched.local_to_key);
+              if (std::isfinite(hessian_frobenius)) {
+                ++group.touching_hessian_count;
+                group.touching_hessian_frobenius_sum += hessian_frobenius;
+              }
+              ROS_INFO_STREAM(
+                  "CBS_RECEIVER_LOCAL_FACTOR_ROW,"
+                  << directionToken(matched.incoming.source_agent,
+                                    self_agent_id_)
+                  << "," << agentToken(self_agent_id_) << ","
+                  << agentToken(matched.incoming.source_agent) << ","
+                  << poseToken(matched.incoming.source_agent,
+                               matched.incoming.from_pose_index)
+                  << ","
+                  << poseToken(matched.incoming.source_agent,
+                               matched.incoming.to_pose_index)
+                  << "," << poseKeyToken(matched.local_from_key) << ","
+                  << poseKeyToken(matched.local_to_key) << ","
+                  << sample_index << "," << category << ","
+                  << exact_type << "," << factorKeysToken(*factor) << ","
+                  << (touches_from ? 1 : 0) << ","
+                  << (touches_to ? 1 : 0) << "," << error << ","
+                  << hessian_frobenius);
+            }
+          }
+        };
+    append_local_factors(smoother.getFactors());
+    append_local_factors(pending_factors);
+
+    if (!audit_values.exists(matched.local_from_key) ||
+        !audit_values.exists(matched.local_to_key)) {
+      throw std::runtime_error("receiver endpoint value unavailable");
+    }
+    if (local_graph.empty()) {
+      throw std::runtime_error("receiver local graph is empty");
+    }
+
+    gtsam::Marginals marginals(
+        local_graph, audit_values, gtsam::Marginals::CHOLESKY);
+    const gtsam::JointMarginal joint = marginals.jointMarginalInformation(
+        gtsam::KeyVector{matched.local_from_key, matched.local_to_key});
+    const gtsam::Pose3 receiver_from =
+        audit_values.at<gtsam::Pose3>(matched.local_from_key);
+    const gtsam::Pose3 receiver_to =
+        audit_values.at<gtsam::Pose3>(matched.local_to_key);
+    const gtsam::Pose3 receiver_from_to = receiver_from.between(receiver_to);
+    const auto local = cbs::relative_pose_covariance::compute(
+        joint,
+        matched.local_from_key,
+        matched.local_to_key,
+        receiver_from,
+        receiver_to,
+        receiver_from_to,
+        "schur_relative_between");
+
+    const gtsam::Matrix6 inserted_symmetric =
+        0.5 * (inserted_covariance + inserted_covariance.transpose());
+    Eigen::LDLT<gtsam::Matrix6> inserted_ldlt(inserted_symmetric);
+    if (inserted_ldlt.info() != Eigen::Success ||
+        !inserted_ldlt.isPositive()) {
+      throw std::runtime_error("inserted covariance is not SPD");
+    }
+    const gtsam::Matrix6 inserted_information = inserted_ldlt.solve(
+        gtsam::Matrix6::Identity());
+    if (!inserted_information.allFinite()) {
+      throw std::runtime_error("inserted information solve failed");
+    }
+
+    const gtsam::Matrix6 local_information =
+        0.5 * (local.schur_relative_information +
+               local.schur_relative_information.transpose());
+    Eigen::SelfAdjointEigenSolver<gtsam::Matrix6> local_eigensolver(
+        local_information);
+    if (local_eigensolver.info() != Eigen::Success ||
+        local_eigensolver.eigenvalues().minCoeff() <= 0.0) {
+      throw std::runtime_error("receiver local information is not SPD");
+    }
+    const gtsam::Matrix6 local_inverse_root =
+        local_eigensolver.eigenvectors() *
+        local_eigensolver.eigenvalues()
+            .cwiseInverse()
+            .cwiseSqrt()
+            .asDiagonal() *
+        local_eigensolver.eigenvectors().transpose();
+    const gtsam::Matrix6 comparison =
+        local_inverse_root * inserted_information * local_inverse_root;
+    Eigen::SelfAdjointEigenSolver<gtsam::Matrix6> comparison_eigensolver(
+        0.5 * (comparison + comparison.transpose()));
+    if (comparison_eigensolver.info() != Eigen::Success) {
+      throw std::runtime_error("generalized information eigensolve failed");
+    }
+    const double trace_ratio = inserted_information.trace() /
+                               local_information.trace();
+
+    ROS_INFO_STREAM(
+        "CBS_RECEIVER_LOCAL_COMPETITION_ROW,"
+        << directionToken(matched.incoming.source_agent, self_agent_id_) << ","
+        << agentToken(self_agent_id_) << ","
+        << agentToken(matched.incoming.source_agent) << ","
+        << poseToken(matched.incoming.source_agent,
+                     matched.incoming.from_pose_index)
+        << ","
+        << poseToken(matched.incoming.source_agent,
+                     matched.incoming.to_pose_index)
+        << "," << poseKeyToken(matched.local_from_key) << ","
+        << poseKeyToken(matched.local_to_key) << "," << sample_index << ","
+        << seen_index << "," << local_graph.size() << ","
+        << inserted_information.trace() << "," << local_information.trace()
+        << "," << trace_ratio << ","
+        << cbs::relative_pose_covariance::eigenvaluesToken(
+               comparison_eigensolver.eigenvalues())
+        << ","
+        << cbs::relative_pose_covariance::matrixToken(inserted_covariance)
+        << ","
+        << cbs::relative_pose_covariance::matrixToken(inserted_information)
+        << ","
+        << cbs::relative_pose_covariance::matrixToken(
+               local.schur_relative_covariance)
+        << ","
+        << cbs::relative_pose_covariance::matrixToken(local_information)
+        << ",ok");
+
+    for (const auto& [group_key, group] : groups) {
+      ROS_INFO_STREAM(
+          "CBS_RECEIVER_LOCAL_FACTOR_GROUP_ROW,"
+          << directionToken(matched.incoming.source_agent, self_agent_id_)
+          << "," << agentToken(self_agent_id_) << ","
+          << agentToken(matched.incoming.source_agent) << ","
+          << poseToken(matched.incoming.source_agent,
+                       matched.incoming.from_pose_index)
+          << ","
+          << poseToken(matched.incoming.source_agent,
+                       matched.incoming.to_pose_index)
+          << "," << poseKeyToken(matched.local_from_key) << ","
+          << poseKeyToken(matched.local_to_key) << "," << sample_index << ","
+          << group_key.first << "," << group_key.second << ","
+          << group.count << "," << group.touching_count << ","
+          << group.error_count << "," << group.error_sum << ","
+          << group.touching_hessian_count << ","
+          << group.touching_hessian_frobenius_sum);
+    }
+    ++receiver_local_competition_audit_count_;
+  } catch (const std::exception& e) {
+    ROS_WARN_STREAM(
+        "CBS_RECEIVER_LOCAL_COMPETITION_STATUS_ROW,"
+        << directionToken(matched.incoming.source_agent, self_agent_id_) << ","
+        << agentToken(self_agent_id_) << ","
+        << agentToken(matched.incoming.source_agent) << ","
+        << poseToken(matched.incoming.source_agent,
+                     matched.incoming.from_pose_index)
+        << ","
+        << poseToken(matched.incoming.source_agent,
+                     matched.incoming.to_pose_index)
+        << "," << poseKeyToken(matched.local_from_key) << ","
+        << poseKeyToken(matched.local_to_key) << "," << sample_index << ","
+        << seen_index << ",unavailable," << csvSafeToken(e.what()));
   }
 }
 
