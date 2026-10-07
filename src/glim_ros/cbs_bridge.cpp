@@ -622,6 +622,11 @@ void logOdomFactorCovarianceRow(cbs::AgentId receiver_agent,
                   << diag(5) << "," << min_eigenvalue << ","
                   << max_eigenvalue << "," << condition << ","
                   << asym_frobenius << "," << asym_relative);
+  ROS_INFO_STREAM("CBS_ODOM_FACTOR_MATRIX_ROW,"
+                  << directionToken(source_agent, receiver_agent) << ","
+                  << poseKeyToken(from_pose_key) << ","
+                  << poseKeyToken(to_pose_key) << "," << action << ","
+                  << cbs::relative_pose_covariance::matrixToken(covariance));
 }
 
 }  // namespace
@@ -667,21 +672,30 @@ GlimCbsBridge::GlimCbsBridge(ros::NodeHandle& private_nh) : nh_(private_nh) {
   bpsam_params.health_aware_params = health_receiver_params_;
   bpsam_params.health_aware_receiver_params = health_receiver_params_;
   bpsam_params.has_health_aware_receiver_params = true;
-  sidecar_ = std::make_unique<cbs::IncrementalFixedLagBpsamSmoother>(
-      smoother_lag_sec_, bpsam_params);
+  const bool sidecar_required =
+      outgoing_marginal_source_ == OutgoingMarginalSource::SidecarBatch ||
+      mode_ == Mode::ActiveWindowTemporary;
+  if (sidecar_required) {
+    sidecar_ = std::make_unique<cbs::IncrementalFixedLagBpsamSmoother>(
+        smoother_lag_sec_, bpsam_params);
+  }
 
-  belief_sub_ = nh_.subscribe<liorf::pose_odom_belief_array>(
-      belief_in_topic_,
-      50,
-      &GlimCbsBridge::beliefCallback,
-      this,
-      ros::TransportHints().tcpNoDelay());
-  belief_pub_ =
-      nh_.advertise<liorf::pose_odom_belief_array>(belief_out_topic_, 50);
+  if (receive_external_beliefs_) {
+    belief_sub_ = nh_.subscribe<liorf::pose_odom_belief_array>(
+        belief_in_topic_,
+        50,
+        &GlimCbsBridge::beliefCallback,
+        this,
+        ros::TransportHints().tcpNoDelay());
+  }
+  if (publish_beliefs_) {
+    belief_pub_ =
+        nh_.advertise<liorf::pose_odom_belief_array>(belief_out_topic_, 50);
+  }
   odom_pub_ = nh_.advertise<nav_msgs::Odometry>(odometry_topic_, 10);
   dcreg_edge_metadata_ = dcreg_edge_metadata::Publisher::create(
       nh_, static_cast<std::uint8_t>(self_agent_id_));
-  if (receive_start_delay_sec_ > 0.0) {
+  if (receive_external_beliefs_ && receive_start_delay_sec_ > 0.0) {
     clock_sub_ = nh_.subscribe<rosgraph_msgs::Clock>(
         "/clock",
         10,
@@ -699,6 +713,11 @@ GlimCbsBridge::GlimCbsBridge(ros::NodeHandle& private_nh) : nh_(private_nh) {
                   << outgoingMarginalSourceToken(outgoing_marginal_source_)
                   << ", self_agent=" << static_cast<char>(self_agent_id_)
                   << ", peer_agent=" << static_cast<char>(peer_agent_id_)
+                  << ", publish_beliefs="
+                  << (publish_beliefs_ ? "true" : "false")
+                  << ", receive_external_beliefs="
+                  << (receive_external_beliefs_ ? "true" : "false")
+                  << ", sidecar=" << (sidecar_ ? "enabled" : "disabled")
                   << ", in='" << belief_in_topic_ << "', out='"
                   << belief_out_topic_ << "', odom='" << odometry_topic_
                   << "', sender_mode='" << sender_mode_
@@ -735,6 +754,11 @@ void GlimCbsBridge::shutdown() {
 
 void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
   private_nh.param<bool>("glim_cbs_bridge_enable", enabled_, false);
+  private_nh.param<bool>(
+      "glim_cbs_publish_beliefs", publish_beliefs_, enabled_);
+  private_nh.param<bool>("glim_cbs_receive_external_beliefs",
+                         receive_external_beliefs_,
+                         enabled_);
   std::string mode = "observe_only";
   private_nh.param<std::string>("glim_cbs_mode", mode, mode);
   if (mode == "inject" || mode == "persistent" ||
@@ -792,6 +816,11 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
   private_nh.param<bool>("glim_dcreg_belief_shadow_enable",
                          dcreg_belief_shadow_enable_,
                          dcreg_belief_shadow_enable_);
+  private_nh.param<bool>("glim_cbs_export_endpoint_audit_enable",
+                         export_endpoint_audit_enable_,
+                         export_endpoint_audit_enable_);
+  private_nh.param<bool>("glim_cbs_live_revision_enable",
+                         live_revision_enable_, live_revision_enable_);
   private_nh.param<bool>("glim_cbs_relative_covariance_matrix_dump_enable",
                          relative_covariance_matrix_dump_enable_,
                          relative_covariance_matrix_dump_enable_);
@@ -907,6 +936,14 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
                         max_horizon_pairs);
   max_horizon_pairs_per_update_ =
       max_horizon_pairs > 0 ? static_cast<size_t>(max_horizon_pairs) : 0u;
+  int outgoing_publish_stride = static_cast<int>(outgoing_publish_stride_);
+  private_nh.param<int>("glim_cbs_odom_publish_stride",
+                        outgoing_publish_stride,
+                        outgoing_publish_stride);
+  outgoing_publish_stride_ =
+      outgoing_publish_stride > 0
+          ? static_cast<size_t>(outgoing_publish_stride)
+          : 1u;
   private_nh.param<double>("glim_cbs_k2g_odom_factor_covariance_scale",
                            covariance_scale_,
                            covariance_scale_);
@@ -1100,6 +1137,7 @@ void GlimCbsBridge::beliefCallback(
     }
     belief.from_pose_index = static_cast<size_t>(belief_msg.from_pose_index);
     belief.to_pose_index = static_cast<size_t>(belief_msg.to_pose_index);
+    belief.revision = belief_msg.revision;
     belief.from_stamp_sec = belief_msg.from_stamp_sec;
     belief.to_stamp_sec = belief_msg.to_stamp_sec > 0.0
                                ? belief_msg.to_stamp_sec
@@ -1128,6 +1166,21 @@ void GlimCbsBridge::beliefCallback(
   if (!accepted.empty()) {
     std::lock_guard<std::mutex> lock(incoming_mutex_);
     for (const auto& belief : accepted) {
+      if (live_revision_enable_) {
+        const auto previous = std::find_if(
+            incoming_.begin(), incoming_.end(),
+            [&belief](const IncomingBelief& candidate) {
+              return candidate.source_agent == belief.source_agent &&
+                     candidate.from_pose_index == belief.from_pose_index &&
+                     candidate.to_pose_index == belief.to_pose_index;
+            });
+        if (previous != incoming_.end()) {
+          if (belief.revision > previous->revision) {
+            *previous = belief;
+          }
+          continue;
+        }
+      }
       incoming_.push_back(belief);
     }
   }
@@ -1192,6 +1245,24 @@ void GlimCbsBridge::onSmootherUpdate(
   matched_beliefs.insert(matched_beliefs.end(),
                          newly_matched_beliefs.begin(),
                          newly_matched_beliefs.end());
+  if (live_revision_enable_ && mode_ == Mode::InjectPersistent) {
+    std::map<SourceBeliefId, MatchedBelief> newest_by_source;
+    for (const auto& matched : matched_beliefs) {
+      const SourceBeliefId id{
+          static_cast<int>(matched.incoming.source_agent),
+          matched.incoming.from_pose_index,
+          matched.incoming.to_pose_index};
+      auto it = newest_by_source.find(id);
+      if (it == newest_by_source.end() ||
+          matched.incoming.revision > it->second.incoming.revision) {
+        newest_by_source.insert_or_assign(id, matched);
+      }
+    }
+    matched_beliefs.clear();
+    for (const auto& item : newest_by_source) {
+      matched_beliefs.push_back(item.second);
+    }
+  }
   const double consume_incoming_ms =
       timing ? timing_elapsed_ms(consume_start) : 0.0;
   size_t injected = 0u;
@@ -1314,7 +1385,8 @@ void GlimCbsBridge::onSmootherUpdate(
       bool accepted = false;
       if (mode_ == Mode::InjectPersistent) {
         accepted =
-            appendExternalFactor(matched, smoother, new_values, &new_factors);
+            appendExternalFactor(matched, smoother, new_values, &new_factors,
+                                 &factors_to_remove);
       } else if (mode_ == Mode::TemporaryLinear) {
         accepted = queueTemporaryFactor(matched, smoother, new_values);
       }
@@ -1405,6 +1477,115 @@ void GlimCbsBridge::onSmootherUpdateFinish(
   finalizePoseMergeDiagnostic(smoother);
   const auto outgoing_start = TimingClock::now();
   publishOutgoingBeliefs(stamp, smoother);
+  if (export_endpoint_audit_enable_ || live_revision_enable_) {
+    const size_t update_index =
+        has_last_pose_key_ ? poseIndex(last_pose_key_) : 0u;
+    const double record_stamp = ros::Time::now().toSec();
+    liorf::pose_odom_belief_array revision_msg;
+    revision_msg.header.stamp = stamp;
+    revision_msg.header.frame_id = frame_id_;
+    for (auto it = revision_audit_beliefs_.begin();
+         it != revision_audit_beliefs_.end();) {
+      const auto [from_index, to_index] = it->first;
+      const gtsam::Key from_key = poseKey(from_index);
+      const gtsam::Key to_key = poseKey(to_index);
+      if (!smoother.getLinearizationPoint().exists(from_key) ||
+          !smoother.getLinearizationPoint().exists(to_key)) {
+        ROS_INFO_STREAM("GLIM_CBS_REVISION_RETIRED_ROW,"
+                        << static_cast<char>(self_agent_id_) << ","
+                        << from_index << "," << to_index << ","
+                        << it->second.revision << "," << update_index);
+        it = revision_audit_beliefs_.erase(it);
+        continue;
+      }
+      if (it->second.last_update_index != update_index) {
+        try {
+          const auto from_pose = smoother.calculateEstimate<gtsam::Pose3>(from_key);
+          const auto to_pose = smoother.calculateEstimate<gtsam::Pose3>(to_key);
+          const auto mean = from_pose.between(to_pose);
+          const auto joint = smoother.jointMarginalInformation(
+              gtsam::KeyVector{from_key, to_key});
+          const auto result = cbs::relative_pose_covariance::compute(
+              joint, from_key, to_key, from_pose, to_pose, mean,
+              outgoing_odom_covariance_mode_);
+          const gtsam::Matrix6 covariance = result.covariance;
+          const bool changed =
+              gtsam::Pose3::Logmap(it->second.mean.between(mean)).norm() > 1e-12 ||
+              (it->second.covariance - covariance).cwiseAbs().maxCoeff() > 1e-12;
+          if (changed) {
+            ++it->second.revision;
+            if (export_endpoint_audit_enable_) {
+              ROS_INFO_STREAM(
+                "GLIM_CBS_REVISION_BELIEF_ROW,"
+                << std::setprecision(17) << static_cast<char>(self_agent_id_)
+                << "," << from_index << "," << to_index << ","
+                << it->second.revision << "," << record_stamp << ","
+                << update_index << "," << pose_timestamps_sec_[from_index]
+                << "," << pose_timestamps_sec_[to_index] << ","
+                << cbs::relative_pose_covariance::matrixToken(
+                       gtsam::Pose3::Logmap(mean)) << ","
+                << cbs::relative_pose_covariance::matrixToken(covariance));
+            }
+            if (live_revision_enable_) {
+              liorf::pose_odom_belief revised;
+              revised.header = revision_msg.header;
+              revised.source_agent = static_cast<uint8_t>(self_agent_id_);
+              revised.from_pose_index = static_cast<uint32_t>(from_index);
+              revised.to_pose_index = static_cast<uint32_t>(to_index);
+              revised.revision = static_cast<uint32_t>(it->second.revision);
+              revised.from_stamp_sec = pose_timestamps_sec_.at(from_index);
+              revised.to_stamp_sec = pose_timestamps_sec_.at(to_index);
+              revised.relax_factor = relax_factor_;
+              std::array<double, 6> mean_values;
+              std::array<double, 36> covariance_values;
+              vector6ToArray(gtsam::Pose3::Logmap(mean), &mean_values);
+              matrix6ToArray(covariance, &covariance_values);
+              for (size_t i = 0; i < mean_values.size(); ++i) {
+                revised.relative_mu[i] = mean_values[i];
+              }
+              for (size_t i = 0; i < covariance_values.size(); ++i) {
+                revised.covariance[i] = covariance_values[i];
+              }
+              revision_msg.beliefs.push_back(revised);
+            }
+            it->second.mean = mean;
+            it->second.covariance = covariance;
+          }
+          it->second.last_update_index = update_index;
+        } catch (const std::exception& e) {
+          ROS_WARN_STREAM("GLIM_CBS_REVISION_ERROR_ROW,"
+                          << from_index << "," << to_index << ","
+                          << update_index << "," << e.what());
+        }
+      }
+      ++it;
+    }
+    if (live_revision_enable_ && !revision_msg.beliefs.empty()) {
+      belief_pub_.publish(revision_msg);
+      ROS_INFO_STREAM("GLIM_CBS_LIVE_REVISION_ROW,published,"
+                      << revision_msg.beliefs.size() << ","
+                      << update_index);
+    }
+    for (const gtsam::Key key : smoother.getLinearizationPoint().keys()) {
+      if (!isPoseKey(key)) {
+        continue;
+      }
+      const size_t index = poseIndex(key);
+      if (index >= pose_timestamps_sec_.size()) {
+        continue;
+      }
+      const auto pose = smoother.calculateEstimate<gtsam::Pose3>(key);
+      const auto q = pose.rotation().toQuaternion();
+      ROS_INFO_STREAM(
+          "GLIM_CBS_ACTIVE_POSE_ROW,"
+          << std::setprecision(17) << static_cast<char>(self_agent_id_)
+          << "," << update_index << "," << record_stamp << ","
+          << index << "," << pose_timestamps_sec_[index] << ","
+          << pose.translation().x() << "," << pose.translation().y() << ","
+          << pose.translation().z() << "," << q.x() << "," << q.y()
+          << "," << q.z() << "," << q.w());
+    }
+  }
   const double outgoing_ms = timing ? timing_elapsed_ms(outgoing_start) : 0.0;
   rerun_last_cbs_temporary_ms_ = temporary_ms;
   rerun_last_cbs_publish_odometry_ms_ = publish_odom_ms;
@@ -1679,6 +1860,24 @@ bool GlimCbsBridge::shouldDeferForReceiverCovariance(
 }
 
 void GlimCbsBridge::enqueueDeferredMatchedBelief(const MatchedBelief& matched) {
+  if (live_revision_enable_) {
+    const auto previous = std::find_if(
+        deferred_matched_beliefs_.begin(), deferred_matched_beliefs_.end(),
+        [&matched](const MatchedBelief& candidate) {
+          return candidate.incoming.source_agent ==
+                     matched.incoming.source_agent &&
+                 candidate.incoming.from_pose_index ==
+                     matched.incoming.from_pose_index &&
+                 candidate.incoming.to_pose_index ==
+                     matched.incoming.to_pose_index;
+        });
+    if (previous != deferred_matched_beliefs_.end()) {
+      if (matched.incoming.revision > previous->incoming.revision) {
+        *previous = matched;
+      }
+      return;
+    }
+  }
   deferred_matched_beliefs_.push_back(matched);
   while (deferred_matched_beliefs_.size() > unmatched_retry_max_beliefs_) {
     deferred_matched_beliefs_.pop_front();
@@ -1774,6 +1973,21 @@ std::vector<GlimCbsBridge::MatchedBelief> GlimCbsBridge::consumeIncoming() {
   if (!retry.empty()) {
     std::lock_guard<std::mutex> lock(incoming_mutex_);
     for (const auto& belief : retry) {
+      if (live_revision_enable_) {
+        const auto previous = std::find_if(
+            incoming_.begin(), incoming_.end(),
+            [&belief](const IncomingBelief& candidate) {
+              return candidate.source_agent == belief.source_agent &&
+                     candidate.from_pose_index == belief.from_pose_index &&
+                     candidate.to_pose_index == belief.to_pose_index;
+            });
+        if (previous != incoming_.end()) {
+          if (belief.revision > previous->revision) {
+            *previous = belief;
+          }
+          continue;
+        }
+      }
       incoming_.push_back(belief);
     }
     while (incoming_.size() > unmatched_retry_max_beliefs_) {
@@ -1792,6 +2006,23 @@ std::vector<GlimCbsBridge::MatchedBelief> GlimCbsBridge::consumeIncoming() {
 bool GlimCbsBridge::shouldInject(const MatchedBelief& matched) {
   if (mode_ == Mode::ObserveOnly) {
     return false;
+  }
+  if (live_revision_enable_ && mode_ == Mode::InjectPersistent) {
+    const SourceBeliefId id{
+        static_cast<int>(matched.incoming.source_agent),
+        matched.incoming.from_pose_index,
+        matched.incoming.to_pose_index};
+    const auto previous = live_revision_factors_.find(id);
+    if (previous != live_revision_factors_.end() &&
+        matched.incoming.revision <= previous->second.revision) {
+      ROS_INFO_STREAM("GLIM_CBS_LIVE_REVISION_ROW,ignored,"
+                      << matched.incoming.from_pose_index << ","
+                      << matched.incoming.to_pose_index << ","
+                      << matched.incoming.revision << ","
+                      << previous->second.revision);
+      return false;
+    }
+    return true;
   }
   const auto edge_id = edgeId(matched);
   const auto [_, inserted] = injected_edges_.insert(edge_id);
@@ -2400,8 +2631,9 @@ bool GlimCbsBridge::appendExternalFactor(
     const MatchedBelief& matched,
     const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
     const gtsam::Values& new_values,
-    gtsam::NonlinearFactorGraph* new_factors) {
-  if (!new_factors) {
+    gtsam::NonlinearFactorGraph* new_factors,
+    gtsam::FactorIndices* factors_to_remove) {
+  if (!new_factors || !factors_to_remove) {
     return false;
   }
   gtsam::NonlinearFactor::shared_ptr factor;
@@ -2420,9 +2652,49 @@ bool GlimCbsBridge::appendExternalFactor(
       !factor) {
     return false;
   }
+  ROS_INFO_STREAM(
+      "GLIM_CBS_SOURCE_TRANSPORT_ROW,"
+      << static_cast<char>(matched.incoming.source_agent) << ","
+      << matched.incoming.from_pose_index << ","
+      << matched.incoming.to_pose_index << ","
+      << matched.incoming.revision << ","
+      << cbs::relative_pose_covariance::matrixToken(
+             matrix6FromArray(matched.incoming.covariance)) << ","
+      << cbs::relative_pose_covariance::matrixToken(inserted_covariance));
   try {
     logReceiverLocalCompetition(
         matched, smoother, new_values, *new_factors, inserted_covariance);
+    if (live_revision_enable_) {
+      const SourceBeliefId id{
+          static_cast<int>(matched.incoming.source_agent),
+          matched.incoming.from_pose_index,
+          matched.incoming.to_pose_index};
+      const auto previous = live_revision_factors_.find(id);
+      if (previous != live_revision_factors_.end()) {
+        const auto& graph = smoother.getFactors();
+        bool found = false;
+        for (gtsam::FactorIndex i = 0; i < graph.size(); ++i) {
+          if (graph[i] == previous->second.factor) {
+            factors_to_remove->push_back(i);
+            found = true;
+            break;
+          }
+        }
+        ROS_INFO_STREAM("GLIM_CBS_LIVE_REVISION_ROW,replacement,"
+                        << matched.incoming.from_pose_index << ","
+                        << matched.incoming.to_pose_index << ","
+                        << previous->second.revision << ","
+                        << matched.incoming.revision << ","
+                        << (found ? "old_factor_removed" : "old_factor_retired"));
+      } else {
+        ROS_INFO_STREAM("GLIM_CBS_LIVE_REVISION_ROW,first_insert,"
+                        << matched.incoming.from_pose_index << ","
+                        << matched.incoming.to_pose_index << ","
+                        << matched.incoming.revision);
+      }
+      live_revision_factors_.insert_or_assign(
+          id, LiveRevisionFactor{matched.incoming.revision, factor});
+    }
     new_factors->push_back(factor);
     if (receiver_local_competition_audit_max_samples_ > 0u &&
         receiver_local_competition_audit_count_ <
@@ -2852,8 +3124,13 @@ void GlimCbsBridge::updateSidecar(
 void GlimCbsBridge::publishOutgoingBeliefs(
     const ros::Time& stamp,
     const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother) {
-  if (!belief_pub_ || belief_pub_.getNumSubscribers() == 0 ||
+  if (!publish_beliefs_ || !belief_pub_ ||
+      belief_pub_.getNumSubscribers() == 0 ||
       pose_timestamps_sec_.size() < 2u) {
+    return;
+  }
+  const size_t publish_count = outgoing_publish_count_++;
+  if (publish_count % outgoing_publish_stride_ != 0u) {
     return;
   }
   if (outgoing_marginal_source_ == OutgoingMarginalSource::SidecarBatch &&
@@ -2982,6 +3259,7 @@ void GlimCbsBridge::publishOutgoingBeliefs(
     belief_msg.source_agent = static_cast<uint8_t>(self_agent_id_);
     belief_msg.from_pose_index = static_cast<uint32_t>(from_index);
     belief_msg.to_pose_index = static_cast<uint32_t>(to_index);
+    belief_msg.revision = 0u;
     belief_msg.from_stamp_sec = pose_timestamps_sec_[from_index];
     belief_msg.to_stamp_sec = pose_timestamps_sec_[to_index];
     belief_msg.relax_factor =
@@ -3039,6 +3317,30 @@ void GlimCbsBridge::publishOutgoingBeliefs(
     }
     for (size_t i = 0; i < covariance.size(); ++i) {
       belief_msg.covariance[i] = covariance[i];
+    }
+    if (export_endpoint_audit_enable_ || live_revision_enable_) {
+      if (export_endpoint_audit_enable_) {
+        ROS_INFO_STREAM(
+          "GLIM_CBS_EXPORT_BELIEF_ROW,"
+          << std::setprecision(17) << static_cast<char>(self_agent_id_)
+          << "," << from_index << "," << to_index << ",0,"
+          << ros::Time::now().toSec() << "," << stamp.toSec() << ","
+          << belief_msg.from_stamp_sec << "," << belief_msg.to_stamp_sec
+          << "," << cbs::relative_pose_covariance::matrixToken(
+                         gtsam::Pose3::Logmap(odom.measured_from_to))
+          << "," << cbs::relative_pose_covariance::matrixToken(
+                         covariance_to_publish));
+      }
+      const auto edge_id = std::make_pair(from_index, to_index);
+      if (revision_audit_beliefs_.count(edge_id) == 0u) {
+        RevisionAuditBelief tracked;
+        tracked.revision = 0u;
+        tracked.last_update_index =
+            has_last_pose_key_ ? poseIndex(last_pose_key_) : 0u;
+        tracked.mean = odom.measured_from_to;
+        tracked.covariance = covariance_to_publish;
+        revision_audit_beliefs_.emplace(edge_id, std::move(tracked));
+      }
     }
     msg.beliefs.push_back(belief_msg);
   }
@@ -3161,7 +3463,10 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
   std::vector<cbs::BPSAM::CbsOdometryBelief> odometry_beliefs;
   odometry_beliefs.reserve(pose_pairs.size());
   if (pose_pairs.empty()) {
-    ROS_INFO_STREAM("CBS_ODOM_MARGINAL_PAIR_COUNT_ROW,G2K,g,k,0,0,0");
+    ROS_INFO_STREAM("CBS_ODOM_MARGINAL_PAIR_COUNT_ROW,"
+                    << directionToken(self_agent_id_, peer_agent_id_) << ","
+                    << agentToken(self_agent_id_) << ","
+                    << agentToken(peer_agent_id_) << ",0,0,0");
     return odometry_beliefs;
   }
 
@@ -3184,6 +3489,36 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
       const gtsam::Pose3 to_pose =
           smoother.calculateEstimate<gtsam::Pose3>(to_key);
       const gtsam::Pose3 measured_from_to = from_pose.between(to_pose);
+      if (export_endpoint_audit_enable_) {
+        const size_t from_index = poseIndex(from_key);
+        const size_t to_index = poseIndex(to_key);
+        const size_t current_index =
+            pose_timestamps_sec_.empty() ? 0u : pose_timestamps_sec_.size() - 1u;
+        const double current_stamp =
+            current_index < pose_timestamps_sec_.size()
+                ? pose_timestamps_sec_[current_index]
+                : 0.0;
+        const auto from_quaternion = from_pose.rotation().toQuaternion();
+        const auto to_quaternion = to_pose.rotation().toQuaternion();
+        ROS_INFO_STREAM(
+            "GLIM_CBS_EXPORT_ENDPOINT_ROW,"
+            << std::setprecision(17)
+            << static_cast<char>(self_agent_id_) << "," << current_index << ","
+            << current_stamp << "," << from_index << "," << to_index << ","
+            << pose_timestamps_sec_[from_index] << ","
+            << pose_timestamps_sec_[to_index] << ","
+            << from_pose.translation().x() << ","
+            << from_pose.translation().y() << ","
+            << from_pose.translation().z() << "," << from_quaternion.x()
+            << "," << from_quaternion.y() << "," << from_quaternion.z()
+            << "," << from_quaternion.w() << ","
+            << to_pose.translation().x() << "," << to_pose.translation().y()
+            << "," << to_pose.translation().z() << "," << to_quaternion.x()
+            << "," << to_quaternion.y() << "," << to_quaternion.z() << ","
+            << to_quaternion.w() << ","
+            << cbs::relative_pose_covariance::matrixToken(
+                   gtsam::Pose3::Logmap(measured_from_to)));
+      }
       estimate_pose_pairs_ms += timing_elapsed_ms(estimate_pose_pair_start);
 
       const bool use_local_covariance =
@@ -3239,12 +3574,18 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
       }
       odometry_beliefs.push_back(odom);
 
-      ROS_INFO_STREAM("CBS_ODOM_OUTGOING_ROW,G2K,g,k,"
+      ROS_INFO_STREAM("CBS_ODOM_OUTGOING_ROW,"
+                      << directionToken(self_agent_id_, peer_agent_id_) << ","
+                      << agentToken(self_agent_id_) << ","
+                      << agentToken(peer_agent_id_) << ","
                       << poseToken(self_agent_id_, poseIndex(from_key)) << ","
                       << poseToken(self_agent_id_, poseIndex(to_key)) << ","
                       << from_pose_trace << "," << to_pose_trace << ","
                       << odom.covariance.trace() << ",sent_direct");
-      ROS_INFO_STREAM("CBS_ODOM_RELATIVE_COVARIANCE_ROW,G2K,g,k,"
+      ROS_INFO_STREAM("CBS_ODOM_RELATIVE_COVARIANCE_ROW,"
+                      << directionToken(self_agent_id_, peer_agent_id_) << ","
+                      << agentToken(self_agent_id_) << ","
+                      << agentToken(peer_agent_id_) << ","
                       << poseToken(self_agent_id_, poseIndex(from_key)) << ","
                       << poseToken(self_agent_id_, poseIndex(to_key)) << ","
                       << cbs::relative_pose_covariance::modeToken(
@@ -3274,7 +3615,10 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
                              covariance_result.sigma_rel_eigenvalues)
                       << ","
                       << covariance_result.status);
-      ROS_INFO_STREAM("CBS_ODOM_RELATIVE_COVARIANCE_DECOMP_ROW,G2K,g,k,"
+      ROS_INFO_STREAM("CBS_ODOM_RELATIVE_COVARIANCE_DECOMP_ROW,"
+                      << directionToken(self_agent_id_, peer_agent_id_) << ","
+                      << agentToken(self_agent_id_) << ","
+                      << agentToken(peer_agent_id_) << ","
                       << poseToken(self_agent_id_, poseIndex(from_key)) << ","
                       << poseToken(self_agent_id_, poseIndex(to_key)) << ","
                       << covariance_result.joint_sigma_ff_trace << ","
@@ -3315,7 +3659,10 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
         for (const auto& [label, matrix] :
              cbs::relative_pose_covariance::matrixDumpRows(
                  covariance_result)) {
-          ROS_INFO_STREAM("CBS_ODOM_RELATIVE_COVARIANCE_MATRIX_ROW,G2K,g,k,"
+          ROS_INFO_STREAM("CBS_ODOM_RELATIVE_COVARIANCE_MATRIX_ROW,"
+                          << directionToken(self_agent_id_, peer_agent_id_)
+                          << "," << agentToken(self_agent_id_) << ","
+                          << agentToken(peer_agent_id_) << ","
                           << poseToken(self_agent_id_, poseIndex(from_key))
                           << ","
                           << poseToken(self_agent_id_, poseIndex(to_key))
@@ -3335,10 +3682,16 @@ GlimCbsBridge::getOdometryBeliefsDirectForPairs(
     }
   }
 
-  ROS_INFO_STREAM("CBS_ODOM_MARGINAL_PAIR_COUNT_ROW,G2K,g,k,"
+  ROS_INFO_STREAM("CBS_ODOM_MARGINAL_PAIR_COUNT_ROW,"
+                  << directionToken(self_agent_id_, peer_agent_id_) << ","
+                  << agentToken(self_agent_id_) << ","
+                  << agentToken(peer_agent_id_) << ","
                   << (pose_pairs.size() * 2u) << "," << n_marginal_pose_pairs << ","
                   << odometry_beliefs.size());
-  ROS_INFO_STREAM("CBS_ODOM_BELIEF_TIMING_ROW,G2K,g,k,"
+  ROS_INFO_STREAM("CBS_ODOM_BELIEF_TIMING_ROW,"
+                  << directionToken(self_agent_id_, peer_agent_id_) << ","
+                  << agentToken(self_agent_id_) << ","
+                  << agentToken(peer_agent_id_) << ","
                   << (pose_pairs.size() * 2u) << "," << (pose_pairs.size() * 2u) << ","
                   << odometry_beliefs.size() << ",0,"
                   << estimate_pose_pairs_ms << ","

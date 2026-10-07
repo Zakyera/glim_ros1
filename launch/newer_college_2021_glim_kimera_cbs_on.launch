@@ -44,6 +44,24 @@
   <!-- Canonical persistent CBS settings inherited from the M3DGR campaign. -->
   <arg name="enable_cbs_bridge" default="true"/>
   <arg name="enable_cbs_backend" default="true"/>
+  <arg name="enable_ekf" default="false"/>
+  <arg name="publish_cbs_beliefs"
+       default="$(eval arg('enable_cbs_bridge') or arg('enable_ekf'))"/>
+  <arg name="receive_external_beliefs" default="$(arg enable_cbs_bridge)"/>
+  <!-- Per-estimator overrides preserve the shared bidirectional defaults. -->
+  <arg name="glim_publish_cbs_beliefs" default="$(arg publish_cbs_beliefs)"/>
+  <arg name="glim_receive_cbs_beliefs"
+       default="$(arg receive_external_beliefs)"/>
+  <arg name="kimera_publish_cbs_beliefs"
+       default="$(arg publish_cbs_beliefs)"/>
+  <arg name="kimera_receive_cbs_beliefs"
+       default="$(arg receive_external_beliefs)"/>
+  <arg name="glim_cbs_mode"
+       default="$(eval 'inject_persistent' if arg('glim_receive_cbs_beliefs') else 'observe_only')"/>
+  <arg name="ekf_config_path"
+       default="$(find cbsms)/config/newer_college_cbs_ekf.yaml"/>
+  <arg name="ekf_glim_input_enable" default="true"/>
+  <arg name="ekf_kimera_input_enable" default="true"/>
   <arg name="cbs_belief_receive_start_delay_sec" default="20.0"/>
   <arg name="glim_belief_timestamp_tolerance_sec" default="0.12"/>
   <arg name="kimera_belief_timestamp_tolerance_sec" default="0.20"/>
@@ -117,8 +135,13 @@
     <arg name="glim_ros_spinner_threads" value="4"/>
     <arg name="glim_timing_enable" value="true"/>
 
-    <arg name="glim_cbs_bridge_enable" value="$(arg enable_cbs_bridge)"/>
-    <arg name="glim_cbs_mode" value="inject_persistent"/>
+    <arg name="glim_cbs_bridge_enable"
+         value="$(eval arg('glim_publish_cbs_beliefs') or arg('glim_receive_cbs_beliefs'))"/>
+    <arg name="glim_cbs_publish_beliefs"
+         value="$(arg glim_publish_cbs_beliefs)"/>
+    <arg name="glim_cbs_receive_external_beliefs"
+         value="$(arg glim_receive_cbs_beliefs)"/>
+    <arg name="glim_cbs_mode" value="$(arg glim_cbs_mode)"/>
     <arg name="glim_cbs_outgoing_marginal_source" value="direct"/>
     <arg name="glim_cbs_odom_belief_in_topic"
          value="$(arg glim_cbs_odom_belief_in_topic)"/>
@@ -256,7 +279,12 @@
     <param name="bow_skip_num" value="1"/>
     <param name="publish_vlc_frames" value="false"/>
 
-    <param name="cbs_belief_bridge_enable" value="$(arg enable_cbs_bridge)"/>
+    <param name="cbs_belief_bridge_enable"
+           value="$(eval arg('kimera_publish_cbs_beliefs') or arg('kimera_receive_cbs_beliefs'))"/>
+    <param name="cbs_belief_publish_enable"
+           value="$(arg kimera_publish_cbs_beliefs)"/>
+    <param name="cbs_belief_receive_enable"
+           value="$(arg kimera_receive_cbs_beliefs)"/>
     <param name="cbs_odom_belief_in_topic"
            value="$(arg kimera_cbs_odom_belief_in_topic)"/>
     <param name="cbs_odom_belief_out_topic"
@@ -305,4 +333,19 @@
     <param name="stereo_ransac_threshold" value="20"/>
     <param name="mono_ransac_threshold" value="30"/>
   </node>
+
+  <include if="$(arg enable_ekf)"
+           file="$(find cbsms)/launch/newer_college_cbs_ekf.launch">
+    <arg name="config_path" value="$(arg ekf_config_path)"/>
+    <arg name="glim_input_enable" value="$(arg ekf_glim_input_enable)"/>
+    <arg name="kimera_input_enable" value="$(arg ekf_kimera_input_enable)"/>
+    <arg name="body_frame_id" value="$(arg glim_body_frame_id)"/>
+    <arg name="glim_belief_topic"
+         value="$(arg glim_cbs_odom_belief_out_topic)"/>
+    <arg name="kimera_belief_topic"
+         value="$(arg kimera_cbs_odom_belief_out_topic)"/>
+    <arg name="target_duration_sec" value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="duration_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+  </include>
 </launch>

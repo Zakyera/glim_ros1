@@ -1,0 +1,60 @@
+<launch>
+  <!-- One GLIM/CBS agent. Include this inside a namespace. -->
+  <arg name="config_path"/>
+  <arg name="dump_path"/>
+  <arg name="points_topic"/>
+  <arg name="imu_topic" default="/boxi/adis/imu"/>
+  <arg name="self_agent_id"/>
+  <arg name="peer_agent_id"/>
+  <arg name="odometry_topic"/>
+  <arg name="map_frame_id"/>
+  <arg name="body_frame_id" default="adis16475_imu"/>
+  <arg name="shared_belief_topic" default="/cbs/grandtour_three_lidar/odom_beliefs"/>
+  <arg name="receive_cbs_beliefs" default="false"/>
+  <arg name="belief_timestamp_tolerance_sec" default="0.06"/>
+  <arg name="belief_exchange_window_size" default="25"/>
+  <arg name="odom_horizon_sec" default="0.20"/>
+  <arg name="odom_horizon_tolerance_sec" default="0.06"/>
+  <arg name="odom_max_horizon_pairs_per_update" default="1"/>
+  <arg name="odom_publish_stride" default="1"/>
+
+  <include file="$(find glim_ros)/launch/glim_rosnode.launch">
+    <arg name="config_path" value="$(arg config_path)"/>
+    <arg name="glim_dump_path" value="$(arg dump_path)"/>
+    <arg name="glim_input_imu_topic" value="$(arg imu_topic)"/>
+    <arg name="glim_input_points_topic" value="$(arg points_topic)"/>
+    <arg name="glim_ros_spinner_threads" value="4"/>
+    <arg name="glim_timing_enable" value="true"/>
+    <arg name="glim_cbs_bridge_enable" value="true"/>
+    <arg name="glim_cbs_publish_beliefs" value="true"/>
+    <arg name="glim_cbs_receive_external_beliefs" value="$(arg receive_cbs_beliefs)"/>
+    <arg name="glim_cbs_mode" value="$(eval 'inject_persistent' if arg('receive_cbs_beliefs') else 'observe_only')"/>
+    <arg name="glim_cbs_outgoing_marginal_source" value="direct"/>
+    <arg name="glim_cbs_self_agent_id" value="$(arg self_agent_id)"/>
+    <arg name="glim_cbs_peer_agent_id" value="$(arg peer_agent_id)"/>
+    <arg name="glim_cbs_odom_belief_in_topic" value="$(arg shared_belief_topic)"/>
+    <arg name="glim_cbs_odom_belief_out_topic" value="$(arg shared_belief_topic)"/>
+    <arg name="glim_cbs_odometry_topic" value="$(arg odometry_topic)"/>
+    <arg name="glim_cbs_frame_id" value="$(arg map_frame_id)"/>
+    <arg name="glim_cbs_child_frame_id" value="$(arg body_frame_id)"/>
+    <arg name="glim_cbs_belief_timestamp_tolerance_sec" value="$(arg belief_timestamp_tolerance_sec)"/>
+    <arg name="glim_cbs_belief_exchange_window_size" value="$(arg belief_exchange_window_size)"/>
+    <arg name="glim_cbs_odom_sender_mode" value="time_horizon_window"/>
+    <arg name="glim_cbs_odom_receiver_match_mode" value="duration_aware_edge"/>
+    <arg name="glim_cbs_odom_covariance_mode" value="schur_relative_between"/>
+    <arg name="glim_cbs_odom_duration_gate_enable" value="true"/>
+    <arg name="glim_cbs_odom_duration_tolerance_sec" value="0.06"/>
+    <arg name="glim_cbs_odom_duration_ratio_min" value="0.5"/>
+    <arg name="glim_cbs_odom_duration_ratio_max" value="2.0"/>
+    <arg name="glim_cbs_odom_horizon_sec" value="$(arg odom_horizon_sec)"/>
+    <arg name="glim_cbs_odom_horizon_tolerance_sec" value="$(arg odom_horizon_tolerance_sec)"/>
+    <arg name="glim_cbs_odom_max_horizon_pairs_per_update" value="$(arg odom_max_horizon_pairs_per_update)"/>
+    <arg name="glim_cbs_odom_publish_stride" value="$(arg odom_publish_stride)"/>
+    <arg name="glim_cbs_wait_for_receiver_covariance_linearization_enable" value="false"/>
+    <arg name="glim_cbs_k2g_odom_factor_covariance_scale" value="1.0"/>
+    <arg name="glim_cbs_health_aware_enable" value="false"/>
+    <arg name="glim_dcreg_belief_shadow_enable" value="false"/>
+    <arg name="glim_cbs_rerun_visualizer_enable" value="false"/>
+    <arg name="glim_factor_graph_inspector_enable" value="false"/>
+  </include>
+</launch>

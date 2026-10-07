@@ -1,0 +1,88 @@
+<launch>
+  <!-- GrandTour: independent Hesai, Livox, and Velodyne GLIM agents. -->
+  <arg name="hesai_config_path"/>
+  <arg name="livox_config_path"/>
+  <arg name="velodyne_config_path"/>
+  <arg name="hesai_dump_path"/>
+  <arg name="livox_dump_path"/>
+  <arg name="velodyne_dump_path"/>
+  <arg name="hesai_points_topic" default="/boxi/hesai/points"/>
+  <arg name="livox_points_topic" default="/boxi/livox/points"/>
+  <arg name="velodyne_points_topic" default="/anymal/velodyne/points"/>
+  <arg name="imu_topic" default="/boxi/adis/imu"/>
+  <arg name="body_frame_id" default="adis16475_imu"/>
+  <arg name="shared_belief_topic" default="/cbs/grandtour_three_lidar/odom_beliefs"/>
+  <arg name="cbs_enable" default="false"/>
+  <arg name="belief_timestamp_tolerance_sec" default="0.06"/>
+  <arg name="belief_exchange_window_size" default="25"/>
+  <arg name="odom_horizon_sec" default="0.20"/>
+  <arg name="odom_horizon_tolerance_sec" default="0.06"/>
+  <arg name="odom_max_horizon_pairs_per_update" default="1"/>
+  <arg name="odom_publish_stride" default="1"/>
+
+  <group ns="hesai_glim">
+    <include file="$(find glim_ros)/launch/grandtour_glim_cbs_agent.launch">
+      <arg name="config_path" value="$(arg hesai_config_path)"/>
+      <arg name="dump_path" value="$(arg hesai_dump_path)"/>
+      <arg name="points_topic" value="$(arg hesai_points_topic)"/>
+      <arg name="imu_topic" value="$(arg imu_topic)"/>
+      <arg name="self_agent_id" value="h"/>
+      <arg name="peer_agent_id" value="l"/>
+      <arg name="odometry_topic" value="/hesai_glim/cbs/odometry"/>
+      <arg name="map_frame_id" value="hesai_map"/>
+      <arg name="body_frame_id" value="$(arg body_frame_id)"/>
+      <arg name="shared_belief_topic" value="$(arg shared_belief_topic)"/>
+      <arg name="receive_cbs_beliefs" value="$(arg cbs_enable)"/>
+      <arg name="belief_timestamp_tolerance_sec" value="$(arg belief_timestamp_tolerance_sec)"/>
+      <arg name="belief_exchange_window_size" value="$(arg belief_exchange_window_size)"/>
+      <arg name="odom_horizon_sec" value="$(arg odom_horizon_sec)"/>
+      <arg name="odom_horizon_tolerance_sec" value="$(arg odom_horizon_tolerance_sec)"/>
+      <arg name="odom_max_horizon_pairs_per_update" value="$(arg odom_max_horizon_pairs_per_update)"/>
+      <arg name="odom_publish_stride" value="$(arg odom_publish_stride)"/>
+    </include>
+  </group>
+
+  <group ns="livox_glim">
+    <include file="$(find glim_ros)/launch/grandtour_glim_cbs_agent.launch">
+      <arg name="config_path" value="$(arg livox_config_path)"/>
+      <arg name="dump_path" value="$(arg livox_dump_path)"/>
+      <arg name="points_topic" value="$(arg livox_points_topic)"/>
+      <arg name="imu_topic" value="$(arg imu_topic)"/>
+      <arg name="self_agent_id" value="l"/>
+      <arg name="peer_agent_id" value="v"/>
+      <arg name="odometry_topic" value="/livox_glim/cbs/odometry"/>
+      <arg name="map_frame_id" value="livox_map"/>
+      <arg name="body_frame_id" value="$(arg body_frame_id)"/>
+      <arg name="shared_belief_topic" value="$(arg shared_belief_topic)"/>
+      <arg name="receive_cbs_beliefs" value="$(arg cbs_enable)"/>
+      <arg name="belief_timestamp_tolerance_sec" value="$(arg belief_timestamp_tolerance_sec)"/>
+      <arg name="belief_exchange_window_size" value="$(arg belief_exchange_window_size)"/>
+      <arg name="odom_horizon_sec" value="$(arg odom_horizon_sec)"/>
+      <arg name="odom_horizon_tolerance_sec" value="$(arg odom_horizon_tolerance_sec)"/>
+      <arg name="odom_max_horizon_pairs_per_update" value="$(arg odom_max_horizon_pairs_per_update)"/>
+      <arg name="odom_publish_stride" value="$(arg odom_publish_stride)"/>
+    </include>
+  </group>
+
+  <group ns="velodyne_glim">
+    <include file="$(find glim_ros)/launch/grandtour_glim_cbs_agent.launch">
+      <arg name="config_path" value="$(arg velodyne_config_path)"/>
+      <arg name="dump_path" value="$(arg velodyne_dump_path)"/>
+      <arg name="points_topic" value="$(arg velodyne_points_topic)"/>
+      <arg name="imu_topic" value="$(arg imu_topic)"/>
+      <arg name="self_agent_id" value="v"/>
+      <arg name="peer_agent_id" value="h"/>
+      <arg name="odometry_topic" value="/velodyne_glim/cbs/odometry"/>
+      <arg name="map_frame_id" value="velodyne_map"/>
+      <arg name="body_frame_id" value="$(arg body_frame_id)"/>
+      <arg name="shared_belief_topic" value="$(arg shared_belief_topic)"/>
+      <arg name="receive_cbs_beliefs" value="$(arg cbs_enable)"/>
+      <arg name="belief_timestamp_tolerance_sec" value="$(arg belief_timestamp_tolerance_sec)"/>
+      <arg name="belief_exchange_window_size" value="$(arg belief_exchange_window_size)"/>
+      <arg name="odom_horizon_sec" value="$(arg odom_horizon_sec)"/>
+      <arg name="odom_horizon_tolerance_sec" value="$(arg odom_horizon_tolerance_sec)"/>
+      <arg name="odom_max_horizon_pairs_per_update" value="$(arg odom_max_horizon_pairs_per_update)"/>
+      <arg name="odom_publish_stride" value="$(arg odom_publish_stride)"/>
+    </include>
+  </group>
+</launch>

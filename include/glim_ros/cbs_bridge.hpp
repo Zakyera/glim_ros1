@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <array>
+#include <cstdint>
 #include <deque>
 #include <limits>
 #include <map>
@@ -79,6 +80,7 @@ class GlimCbsBridge {
     cbs::AgentId source_agent = 0;
     size_t from_pose_index = 0u;
     size_t to_pose_index = 0u;
+    uint32_t revision = 0u;
     double from_stamp_sec = 0.0;
     double to_stamp_sec = 0.0;
     double relax_factor = 0.0;
@@ -97,6 +99,7 @@ class GlimCbsBridge {
   };
 
   using EdgeId = std::tuple<int, size_t, size_t, size_t, size_t>;
+  using SourceBeliefId = std::tuple<int, size_t, size_t>;
   using ReceiverEdgeId = std::tuple<int, size_t, size_t>;
 
   struct ActiveWindowExternalFactor {
@@ -183,7 +186,8 @@ class GlimCbsBridge {
       const MatchedBelief& matched,
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
       const gtsam::Values& new_values,
-      gtsam::NonlinearFactorGraph* new_factors);
+      gtsam::NonlinearFactorGraph* new_factors,
+      gtsam::FactorIndices* factors_to_remove);
   void logReceiverLocalCompetition(
       const MatchedBelief& matched,
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
@@ -263,6 +267,8 @@ class GlimCbsBridge {
 
  private:
   bool enabled_ = false;
+  bool publish_beliefs_ = false;
+  bool receive_external_beliefs_ = false;
   Mode mode_ = Mode::ObserveOnly;
   OutgoingMarginalSource outgoing_marginal_source_ =
       OutgoingMarginalSource::Direct;
@@ -289,6 +295,16 @@ class GlimCbsBridge {
   std::string receiver_match_mode_ = "nearest_stamp";
   std::string outgoing_odom_covariance_mode_ = "schur_relative_between";
   bool dcreg_belief_shadow_enable_ = false;
+  bool export_endpoint_audit_enable_ = false;
+  bool live_revision_enable_ = false;
+  struct RevisionAuditBelief {
+    size_t revision = 0u;
+    size_t last_update_index = 0u;
+    gtsam::Pose3 mean;
+    gtsam::Matrix6 covariance = gtsam::Matrix6::Zero();
+  };
+  std::map<std::pair<size_t, size_t>, RevisionAuditBelief>
+      revision_audit_beliefs_;
   bool relative_covariance_matrix_dump_enable_ = false;
   int relative_covariance_matrix_dump_limit_ = 3;
   double relative_covariance_matrix_dump_trace_max_ = 0.0;
@@ -315,6 +331,8 @@ class GlimCbsBridge {
   double horizon_sec_ = 0.20;
   double horizon_tolerance_sec_ = 0.06;
   size_t max_horizon_pairs_per_update_ = 25u;
+  size_t outgoing_publish_stride_ = 1u;
+  size_t outgoing_publish_count_ = 0u;
   double covariance_scale_ = 1.0;
   double relax_factor_ = 0.0;
   bool active_factor_detail_log_enable_ = false;
@@ -345,6 +363,11 @@ class GlimCbsBridge {
   std::deque<IncomingBelief> incoming_;
   std::deque<MatchedBelief> deferred_matched_beliefs_;
   std::set<EdgeId> injected_edges_;
+  struct LiveRevisionFactor {
+    uint32_t revision = 0u;
+    gtsam::NonlinearFactor::shared_ptr factor;
+  };
+  std::map<SourceBeliefId, LiveRevisionFactor> live_revision_factors_;
   std::set<EdgeId> receiver_local_competition_audit_seen_edges_;
   std::vector<gtsam::NonlinearFactor::shared_ptr>
       persistent_external_factors_;

@@ -4,8 +4,12 @@
 	<arg name="glim_input_points_topic" default=""/>
 	<arg name="glim_input_image_topic" default=""/>
 	<arg name="glim_cbs_bridge_enable" default="false"/>
+	<arg name="glim_cbs_publish_beliefs" default="$(arg glim_cbs_bridge_enable)"/>
+	<arg name="glim_cbs_receive_external_beliefs" default="$(arg glim_cbs_bridge_enable)"/>
 	<arg name="glim_cbs_mode" default="observe_only"/>
 	<arg name="glim_cbs_outgoing_marginal_source" default="direct"/>
+	<arg name="glim_cbs_self_agent_id" default="g"/>
+	<arg name="glim_cbs_peer_agent_id" default="k"/>
 	<arg name="glim_cbs_odom_belief_in_topic" default="/kimera/cbs/odom_belief_out"/>
 	<arg name="glim_cbs_odom_belief_out_topic" default="/kimera/cbs/odom_belief_in"/>
 	<arg name="glim_cbs_odometry_topic" default="/glim/cbs/odometry"/>
@@ -18,6 +22,8 @@
 		<arg name="glim_cbs_odom_receiver_match_mode" default="nearest_stamp"/>
 		<arg name="glim_cbs_odom_covariance_mode" default="schur_relative_between"/>
 		<arg name="glim_dcreg_belief_shadow_enable" default="false"/>
+		<arg name="glim_cbs_export_endpoint_audit_enable" default="false"/>
+		<arg name="glim_cbs_live_revision_enable" default="false"/>
 		<arg name="glim_cbs_relative_covariance_matrix_dump_enable" default="false"/>
 		<arg name="glim_cbs_relative_covariance_matrix_dump_limit" default="3"/>
 		<arg name="glim_cbs_relative_covariance_matrix_dump_trace_max" default="0.0"/>
@@ -28,7 +34,8 @@
 		<arg name="glim_cbs_odom_duration_ratio_max" default="2.0"/>
 		<arg name="glim_cbs_odom_horizon_sec" default="0.20"/>
 		<arg name="glim_cbs_odom_horizon_tolerance_sec" default="0.06"/>
-		<arg name="glim_cbs_odom_max_horizon_pairs_per_update" default="25"/>
+	<arg name="glim_cbs_odom_max_horizon_pairs_per_update" default="25"/>
+	<arg name="glim_cbs_odom_publish_stride" default="1"/>
 		<arg name="glim_cbs_odom_unmatched_retry_max_age_sec" default="5.0"/>
 		<arg name="glim_cbs_odom_unmatched_retry_max_beliefs" default="500"/>
 		<arg name="glim_cbs_wait_for_receiver_covariance_linearization_enable" default="false"/>
@@ -91,6 +98,7 @@
 	<arg name="glim_cbs_rerun_host" default="auto"/>
 	<arg name="glim_cbs_rerun_uncertainty_scale" default="1.25"/>
 	<arg name="glim_ros_spinner_threads" default="4"/>
+	<arg name="glim_dump_path" default="/tmp/dump"/>
 	<arg name="glim_timing_enable" default="false"/>
 	<arg name="glim_deterministic_input_event_log_path" default=""/>
 	<arg name="glim_factor_graph_inspector_enable" default="false"/>
@@ -100,13 +108,20 @@
 	<arg name="glim_factor_graph_inspector_full_history_enable" default="false"/>
 	<arg name="glim_factor_graph_inspector_recording_id" default=""/>
 	<arg name="glim_factor_graph_inspector_host" default="auto"/>
-	<node pkg="glim_ros" type="glim_rosnode" name="glim_rosnode" output="screen">
+	<arg name="glim_factor_graph_inspector_entity_prefix" default="glim"/>
+	<arg name="glim_node_output" default="screen"/>
+	<node pkg="glim_ros" type="glim_rosnode" name="glim_rosnode" output="$(arg glim_node_output)">
 		<param name="config_path" value="$(arg config_path)" />
+		<param name="glim_dump_path" value="$(arg glim_dump_path)" />
 		<param name="deterministic_input_event_log_path" value="$(arg glim_deterministic_input_event_log_path)" />
 		<param name="ros_spinner_threads" value="$(arg glim_ros_spinner_threads)" />
 		<param name="glim_cbs_bridge_enable" value="$(arg glim_cbs_bridge_enable)" />
+		<param name="glim_cbs_publish_beliefs" value="$(arg glim_cbs_publish_beliefs)" />
+		<param name="glim_cbs_receive_external_beliefs" value="$(arg glim_cbs_receive_external_beliefs)" />
 		<param name="glim_cbs_mode" value="$(arg glim_cbs_mode)" />
 		<param name="glim_cbs_outgoing_marginal_source" value="$(arg glim_cbs_outgoing_marginal_source)" />
+		<param name="glim_cbs_self_agent_id" value="$(arg glim_cbs_self_agent_id)" />
+		<param name="glim_cbs_peer_agent_id" value="$(arg glim_cbs_peer_agent_id)" />
 		<param name="glim_cbs_odom_belief_in_topic" value="$(arg glim_cbs_odom_belief_in_topic)" />
 		<param name="glim_cbs_odom_belief_out_topic" value="$(arg glim_cbs_odom_belief_out_topic)" />
 		<param name="glim_cbs_odometry_topic" value="$(arg glim_cbs_odometry_topic)" />
@@ -119,6 +134,8 @@
 			<param name="glim_cbs_odom_receiver_match_mode" value="$(arg glim_cbs_odom_receiver_match_mode)" />
 			<param name="glim_cbs_odom_covariance_mode" value="$(arg glim_cbs_odom_covariance_mode)" />
 			<param name="glim_dcreg_belief_shadow_enable" value="$(arg glim_dcreg_belief_shadow_enable)" />
+			<param name="glim_cbs_export_endpoint_audit_enable" value="$(arg glim_cbs_export_endpoint_audit_enable)" />
+			<param name="glim_cbs_live_revision_enable" value="$(arg glim_cbs_live_revision_enable)" />
 			<param name="glim_cbs_relative_covariance_matrix_dump_enable" value="$(arg glim_cbs_relative_covariance_matrix_dump_enable)" />
 			<param name="glim_cbs_relative_covariance_matrix_dump_limit" value="$(arg glim_cbs_relative_covariance_matrix_dump_limit)" />
 			<param name="glim_cbs_relative_covariance_matrix_dump_trace_max" value="$(arg glim_cbs_relative_covariance_matrix_dump_trace_max)" />
@@ -129,7 +146,8 @@
 			<param name="glim_cbs_odom_duration_ratio_max" value="$(arg glim_cbs_odom_duration_ratio_max)" />
 			<param name="glim_cbs_odom_horizon_sec" value="$(arg glim_cbs_odom_horizon_sec)" />
 			<param name="glim_cbs_odom_horizon_tolerance_sec" value="$(arg glim_cbs_odom_horizon_tolerance_sec)" />
-			<param name="glim_cbs_odom_max_horizon_pairs_per_update" value="$(arg glim_cbs_odom_max_horizon_pairs_per_update)" />
+		<param name="glim_cbs_odom_max_horizon_pairs_per_update" value="$(arg glim_cbs_odom_max_horizon_pairs_per_update)" />
+		<param name="glim_cbs_odom_publish_stride" value="$(arg glim_cbs_odom_publish_stride)" />
 				<param name="glim_cbs_odom_unmatched_retry_max_age_sec" value="$(arg glim_cbs_odom_unmatched_retry_max_age_sec)" />
 				<param name="glim_cbs_odom_unmatched_retry_max_beliefs" value="$(arg glim_cbs_odom_unmatched_retry_max_beliefs)" />
 				<param name="glim_cbs_wait_for_receiver_covariance_linearization_enable" value="$(arg glim_cbs_wait_for_receiver_covariance_linearization_enable)" />
@@ -199,6 +217,7 @@
 		<param name="glim_factor_graph_inspector_full_history_enable" value="$(arg glim_factor_graph_inspector_full_history_enable)" />
 		<param name="glim_factor_graph_inspector_recording_id" value="$(arg glim_factor_graph_inspector_recording_id)" />
 		<param name="glim_factor_graph_inspector_host" value="$(arg glim_factor_graph_inspector_host)" />
+		<param name="glim_factor_graph_inspector_entity_prefix" value="$(arg glim_factor_graph_inspector_entity_prefix)" />
 		<remap if="$(eval arg('glim_input_imu_topic') != '')" from="/os_cloud_node/imu" to="$(arg glim_input_imu_topic)" />
 		<remap if="$(eval arg('glim_input_points_topic') != '')" from="/os_cloud_node/points" to="$(arg glim_input_points_topic)" />
 		<remap if="$(eval arg('glim_input_image_topic') != '')" from="/image" to="$(arg glim_input_image_topic)" />

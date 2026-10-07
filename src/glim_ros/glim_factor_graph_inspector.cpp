@@ -241,6 +241,17 @@ class GlimFactorGraphInspector::Impl {
                                   "");
     private_nh.param<std::string>(
         "glim_factor_graph_inspector_host", rerun_host_, "auto");
+    private_nh.param<std::string>(
+        "glim_factor_graph_inspector_entity_prefix", entity_prefix_, "glim");
+    while (!entity_prefix_.empty() && entity_prefix_.front() == '/') {
+      entity_prefix_.erase(entity_prefix_.begin());
+    }
+    while (!entity_prefix_.empty() && entity_prefix_.back() == '/') {
+      entity_prefix_.pop_back();
+    }
+    if (entity_prefix_.empty()) {
+      entity_prefix_ = "glim";
+    }
     publish_stride_ = std::max(1, publish_stride_);
     dcreg_publish_stride_ = std::max(1, dcreg_publish_stride_);
     context_windows_ = std::max(1, context_windows_);
@@ -282,7 +293,8 @@ class GlimFactorGraphInspector::Impl {
                     << ", dcreg_stride=" << dcreg_publish_stride_
                     << ", context_windows=" << context_windows_
                     << ", full_history="
-                    << (full_history_enable_ ? "true" : "false") << ".");
+                    << (full_history_enable_ ? "true" : "false")
+                    << ", entity_prefix='" << entity_prefix_ << "'.");
   }
 
   ~Impl() { shutdown(); }
@@ -607,7 +619,12 @@ class GlimFactorGraphInspector::Impl {
 
   void publishSnapshot(Smoother& smoother) {
     const gtsam::NonlinearFactorGraph& graph = smoother.getFactors();
-    const gtsam::Values state = smoother.calculateEstimate();
+    // This callback runs on the estimator thread.  calculateEstimate() forces
+    // the GPU VGICP factors down a synchronous linearization path and can make
+    // online playback lag far enough to invalidate fixed-lag CBS matching.
+    // The current linearization point already contains every active key and is
+    // sufficient for a diagnostic factor-graph visualization.
+    const gtsam::Values& state = smoother.getLinearizationPoint();
 
     std::map<uint64_t, std::pair<gtsam::Key, gtsam::Pose3>> active_poses;
     size_t active_velocity_keys = 0u;
@@ -761,7 +778,8 @@ class GlimFactorGraphInspector::Impl {
       visualizer_->setTimeNSec(stamp_nsec);
     }
 
-    const std::string spatial_root = "glim/factor_graph_inspector/spatial";
+    const std::string spatial_root =
+        entity_prefix_ + "/factor_graph_inspector/spatial";
     visualizer_->rec()->log(spatial_root, rerun::Clear(true));
 
     const size_t context_limit = std::max<size_t>(
@@ -934,7 +952,8 @@ class GlimFactorGraphInspector::Impl {
           false);
     }
 
-    const std::string counts = "glim/factor_graph_inspector/counts/";
+    const std::string counts =
+        entity_prefix_ + "/factor_graph_inspector/counts/";
     const size_t tombstones = graph.size() >= live_factors
                                   ? graph.size() - live_factors
                                   : 0u;
@@ -998,6 +1017,7 @@ class GlimFactorGraphInspector::Impl {
   int dcreg_callback_id_ = -1;
   std::string recording_id_;
   std::string rerun_host_;
+  std::string entity_prefix_ = "glim";
   const GlimCbsBridge* cbs_bridge_ = nullptr;
   std::unique_ptr<aria::viz::VisualizerRerun> visualizer_;
   bool have_latest_pose_ = false;

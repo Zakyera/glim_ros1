@@ -1,0 +1,194 @@
+<launch>
+  <!-- GrandTour ETH-1 full mesh:
+       h = Hesai GLIM, l = Livox MID-360 GLIM, k = Alphasense stereo Kimera.
+       All three use the CPT7 IMU/body frame and one typed CBS broadcast bus. -->
+  <arg name="hesai_glim_config_path"/>
+  <arg name="livox_glim_config_path"/>
+  <arg name="kimera_params_folder"/>
+  <arg name="hesai_glim_dump_path" default="/tmp/grandtour_hesai_dump"/>
+  <arg name="livox_glim_dump_path" default="/tmp/grandtour_livox_dump"/>
+  <arg name="kimera_log_output_path" default="/tmp/grandtour_kimera_logs"/>
+
+  <arg name="shared_belief_topic" default="/cbs/full_mesh/odom_beliefs"/>
+  <arg name="cbs_enable" default="true"/>
+  <arg name="hesai_receive_cbs_beliefs" default="$(arg cbs_enable)"/>
+  <arg name="livox_receive_cbs_beliefs" default="$(arg cbs_enable)"/>
+  <arg name="kimera_receive_cbs_beliefs" default="$(arg cbs_enable)"/>
+  <arg name="hesai_enable" default="true"/>
+  <arg name="livox_enable" default="true"/>
+  <arg name="kimera_enable" default="true"/>
+  <arg name="ekf_enable" default="true"/>
+  <arg name="rerun_visualizer_enable" default="true"/>
+  <arg name="glim_factor_graph_inspector_enable"
+       default="$(arg rerun_visualizer_enable)"/>
+  <arg name="kimera_factor_graph_inspector_enable"
+       default="$(arg rerun_visualizer_enable)"/>
+
+  <arg name="imu_topic" default="/boxi/cpt7/imu"/>
+  <arg name="hesai_points_topic" default="/boxi/hesai/points"/>
+  <arg name="livox_points_topic" default="/boxi/livox/points"/>
+  <arg name="body_frame_id" default="cpt7_imu"/>
+  <arg name="ground_truth_path"/>
+  <arg name="bag_duration" default="346.0"/>
+
+  <arg name="cbs_odom_horizon_sec" default="0.20"/>
+  <arg name="cbs_odom_horizon_tolerance_sec" default="0.06"/>
+  <arg name="cbs_odom_max_horizon_pairs_per_update" default="1"/>
+  <arg name="cbs_odom_publish_stride" default="1"/>
+  <arg name="glim_export_endpoint_audit_enable" default="false"/>
+  <arg name="glim_belief_timestamp_tolerance_sec" default="0.12"/>
+  <arg name="kimera_belief_timestamp_tolerance_sec" default="0.05"/>
+  <arg name="cbs_belief_exchange_window_size" default="25"/>
+
+  <arg name="rerun_host" default="rerun+http://172.17.0.1:9876/proxy"/>
+  <arg name="rerun_recording_id" default="grandtour_eth1_three_sensor"/>
+  <arg name="glim_factor_graph_inspector_stride" default="1"/>
+  <arg name="kimera_factor_graph_inspector_stride" default="5"/>
+
+  <param name="use_sim_time" value="true"/>
+
+  <!-- Reuse the exact verified Hesai + stereo-Kimera execution path.  Only
+       identities/topics are changed to the shared full-mesh bus. -->
+  <include if="$(arg hesai_enable)"
+           file="$(find glim_ros)/launch/grandtour_eth1_glim_kimera_cbs.launch">
+    <arg name="glim_config_path" value="$(arg hesai_glim_config_path)"/>
+    <!-- This is the verified GrandTour primary: front stereo images with the
+         shared CPT7 IMU.  The plain "stereo" mode uses the Alphasense IMU
+         and is only retained as an ablation in the two-estimator launcher. -->
+    <arg name="kimera_mode" value="stereo_shared_cpt7"/>
+    <arg name="kimera_enable" value="$(arg kimera_enable)"/>
+    <arg name="kimera_params_folder" value="$(arg kimera_params_folder)"/>
+    <arg name="kimera_log_output_path" value="$(arg kimera_log_output_path)"/>
+    <arg name="glim_input_imu_topic" value="$(arg imu_topic)"/>
+    <arg name="glim_input_points_topic" value="$(arg hesai_points_topic)"/>
+    <arg name="kimera_input_imu_topic" value="$(arg imu_topic)"/>
+    <arg name="glim_cbs_self_agent_id" value="h"/>
+    <arg name="glim_cbs_peer_agent_id" value="k"/>
+    <arg name="glim_cbs_odometry_topic" value="/hesai_glim/cbs/odometry"/>
+    <arg name="glim_dump_path" value="$(arg hesai_glim_dump_path)"/>
+    <arg name="kimera_cbs_agent_id" value="k"/>
+    <arg name="kimera_cbs_requesting_agent_id" value="h"/>
+    <arg name="glim_factor_graph_inspector_entity_prefix" value="hesai_glim"/>
+    <arg name="kimera_rerun_entity_prefix" value="kimera"/>
+    <arg name="glim_factor_graph_inspector_enable"
+         value="$(arg glim_factor_graph_inspector_enable)"/>
+    <arg name="kimera_factor_graph_inspector_enable"
+         value="$(arg kimera_factor_graph_inspector_enable)"/>
+    <arg name="rerun_host" value="$(arg rerun_host)"/>
+    <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <arg name="glim_factor_graph_inspector_stride"
+         value="$(arg glim_factor_graph_inspector_stride)"/>
+    <arg name="kimera_factor_graph_inspector_stride"
+         value="$(arg kimera_factor_graph_inspector_stride)"/>
+    <arg name="cbs_enable" value="$(arg cbs_enable)"/>
+    <arg name="glim_publish_cbs_beliefs" value="true"/>
+    <arg name="kimera_publish_cbs_beliefs" value="$(arg kimera_enable)"/>
+    <arg name="glim_receive_cbs_beliefs"
+         value="$(arg hesai_receive_cbs_beliefs)"/>
+    <arg name="kimera_receive_cbs_beliefs"
+         value="$(eval arg('kimera_receive_cbs_beliefs') and arg('kimera_enable'))"/>
+    <arg name="glim_cbs_odom_belief_in_topic" value="$(arg shared_belief_topic)"/>
+    <arg name="glim_cbs_odom_belief_out_topic" value="$(arg shared_belief_topic)"/>
+    <arg name="kimera_cbs_odom_belief_in_topic" value="$(arg shared_belief_topic)"/>
+    <arg name="kimera_cbs_odom_belief_out_topic" value="$(arg shared_belief_topic)"/>
+    <arg name="glim_body_frame_id" value="$(arg body_frame_id)"/>
+    <arg name="kimera_body_frame_id" value="$(arg body_frame_id)"/>
+    <arg name="glim_belief_timestamp_tolerance_sec"
+         value="$(arg glim_belief_timestamp_tolerance_sec)"/>
+    <arg name="kimera_belief_timestamp_tolerance_sec"
+         value="$(arg kimera_belief_timestamp_tolerance_sec)"/>
+    <arg name="cbs_belief_exchange_window_size"
+         value="$(arg cbs_belief_exchange_window_size)"/>
+    <arg name="cbs_odom_horizon_sec" value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="cbs_odom_horizon_tolerance_sec"
+         value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+    <arg name="cbs_odom_max_horizon_pairs_per_update"
+         value="$(arg cbs_odom_max_horizon_pairs_per_update)"/>
+    <arg name="cbs_odom_publish_stride" value="$(arg cbs_odom_publish_stride)"/>
+    <arg name="glim_export_endpoint_audit_enable"
+         value="$(arg glim_export_endpoint_audit_enable)"/>
+    <arg name="cbs_health_aware_enable" value="false"/>
+    <arg name="enable_ekf" value="false"/>
+  </include>
+
+  <!-- The second GLIM instance is namespaced to avoid node-private state and
+       service collisions; all externally consumed topics are explicit. -->
+  <group if="$(arg livox_enable)" ns="livox_glim">
+    <include file="$(find glim_ros)/launch/glim_rosnode.launch">
+      <arg name="config_path" value="$(arg livox_glim_config_path)"/>
+      <arg name="glim_dump_path" value="$(arg livox_glim_dump_path)"/>
+      <arg name="glim_input_imu_topic" value="$(arg imu_topic)"/>
+      <arg name="glim_input_points_topic" value="$(arg livox_points_topic)"/>
+      <arg name="glim_ros_spinner_threads" value="4"/>
+      <arg name="glim_timing_enable" value="true"/>
+      <arg name="glim_cbs_bridge_enable" value="true"/>
+      <arg name="glim_cbs_publish_beliefs" value="true"/>
+      <arg name="glim_cbs_receive_external_beliefs"
+           value="$(arg livox_receive_cbs_beliefs)"/>
+      <arg name="glim_cbs_mode"
+           value="$(eval 'inject_persistent' if arg('livox_receive_cbs_beliefs') else 'observe_only')"/>
+      <arg name="glim_cbs_outgoing_marginal_source" value="direct"/>
+      <arg name="glim_cbs_self_agent_id" value="l"/>
+      <arg name="glim_cbs_peer_agent_id" value="k"/>
+      <arg name="glim_cbs_odom_belief_in_topic" value="$(arg shared_belief_topic)"/>
+      <arg name="glim_cbs_odom_belief_out_topic" value="$(arg shared_belief_topic)"/>
+      <arg name="glim_cbs_odometry_topic" value="/livox_glim/cbs/odometry"/>
+      <arg name="glim_cbs_child_frame_id" value="$(arg body_frame_id)"/>
+      <arg name="glim_cbs_belief_timestamp_tolerance_sec"
+           value="$(arg glim_belief_timestamp_tolerance_sec)"/>
+      <arg name="glim_cbs_belief_exchange_window_size"
+           value="$(arg cbs_belief_exchange_window_size)"/>
+      <arg name="glim_cbs_odom_sender_mode" value="time_horizon_window"/>
+      <arg name="glim_cbs_odom_receiver_match_mode" value="duration_aware_edge"/>
+      <arg name="glim_cbs_odom_covariance_mode" value="schur_relative_between"/>
+      <arg name="glim_cbs_odom_duration_gate_enable" value="true"/>
+      <arg name="glim_cbs_odom_duration_tolerance_sec" value="0.06"/>
+      <arg name="glim_cbs_odom_duration_ratio_min" value="0.5"/>
+      <arg name="glim_cbs_odom_duration_ratio_max" value="2.0"/>
+      <arg name="glim_cbs_odom_horizon_sec" value="$(arg cbs_odom_horizon_sec)"/>
+      <arg name="glim_cbs_odom_horizon_tolerance_sec"
+           value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+      <arg name="glim_cbs_odom_max_horizon_pairs_per_update"
+           value="$(arg cbs_odom_max_horizon_pairs_per_update)"/>
+      <arg name="glim_cbs_odom_publish_stride" value="$(arg cbs_odom_publish_stride)"/>
+      <arg name="glim_cbs_export_endpoint_audit_enable"
+           value="$(arg glim_export_endpoint_audit_enable)"/>
+      <arg name="glim_cbs_wait_for_receiver_covariance_linearization_enable" value="false"/>
+      <arg name="glim_cbs_k2g_odom_factor_covariance_scale" value="1.0"/>
+      <arg name="glim_cbs_health_aware_enable" value="false"/>
+      <arg name="glim_dcreg_belief_shadow_enable" value="false"/>
+      <arg name="glim_cbs_rerun_visualizer_enable" value="false"/>
+      <arg name="glim_factor_graph_inspector_enable"
+           value="$(arg glim_factor_graph_inspector_enable)"/>
+      <arg name="glim_factor_graph_inspector_stride"
+           value="$(arg glim_factor_graph_inspector_stride)"/>
+      <arg name="glim_factor_graph_inspector_context_windows" value="2"/>
+      <arg name="glim_factor_graph_inspector_full_history_enable" value="true"/>
+      <arg name="glim_factor_graph_inspector_recording_id"
+           value="$(arg rerun_recording_id)"/>
+      <arg name="glim_factor_graph_inspector_host" value="$(arg rerun_host)"/>
+      <arg name="glim_factor_graph_inspector_entity_prefix" value="livox_glim"/>
+    </include>
+  </group>
+
+  <include if="$(arg ekf_enable)"
+           file="$(find cbsms)/launch/grandtour_three_sensor_cbs_ekf.launch">
+    <arg name="shared_belief_topic" value="$(arg shared_belief_topic)"/>
+    <arg name="body_frame_id" value="$(arg body_frame_id)"/>
+    <arg name="hesai_input_enable" value="$(arg hesai_enable)"/>
+    <arg name="livox_input_enable" value="$(arg livox_enable)"/>
+    <arg name="kimera_input_enable" value="$(arg kimera_enable)"/>
+    <arg name="target_duration_sec" value="$(arg cbs_odom_horizon_sec)"/>
+    <arg name="duration_tolerance_sec" value="$(arg cbs_odom_horizon_tolerance_sec)"/>
+  </include>
+
+  <include if="$(arg rerun_visualizer_enable)"
+           file="$(find cbsms)/launch/grandtour_eth1_three_sensor_rerun_visualizer.launch">
+    <arg name="ground_truth_path" value="$(arg ground_truth_path)"/>
+    <arg name="bag_duration" value="$(arg bag_duration)"/>
+    <arg name="rerun_host" value="$(arg rerun_host)"/>
+    <arg name="rerun_recording_id" value="$(arg rerun_recording_id)"/>
+    <arg name="shared_belief_topic" value="$(arg shared_belief_topic)"/>
+    <arg name="ekf_enable" value="$(arg ekf_enable)"/>
+  </include>
+</launch>

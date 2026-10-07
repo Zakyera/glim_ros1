@@ -22,6 +22,7 @@ public:
     const std::string imu_topic = config_ros.param<std::string>("glim_ros", "imu_topic", "");
     const std::string points_topic = config_ros.param<std::string>("glim_ros", "points_topic", "");
     const std::string image_topic = config_ros.param<std::string>("glim_ros", "image_topic", "");
+    dump_path = nh.param<std::string>("glim_dump_path", "/tmp/dump");
 
     image_sub = image_transport.subscribe(image_topic, 100, &GlimNode::image_callback, this);
     imu_sub = nh.subscribe(imu_topic, 1000, &GlimNode::imu_callback, this);
@@ -59,7 +60,12 @@ public:
     ros::waitForShutdown();
 
     glim_ros->wait(true);
-    glim_ros->save("/tmp/dump");
+    if (!dump_path.empty()) {
+      ROS_INFO_STREAM("Saving GLIM result to " << dump_path);
+      glim_ros->save(dump_path);
+    } else {
+      ROS_INFO_STREAM("GLIM result saving disabled because glim_dump_path is empty.");
+    }
   }
 
 private:
@@ -71,6 +77,7 @@ private:
   ros::Subscriber imu_sub;
   ros::Subscriber points_sub;
   std::vector<std::shared_ptr<glim::GenericTopicSubscription>> ext_subs;
+  std::string dump_path;
 
   std::unique_ptr<glim::GlimROS> glim_ros;
 };
