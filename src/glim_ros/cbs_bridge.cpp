@@ -1,4 +1,5 @@
 #include <glim_ros/cbs_bridge.hpp>
+#include <glim_ros/cbs_local_graph_linearizer.hpp>
 #include <glim_ros/dcreg_edge_metadata.hpp>
 
 #include <aria_viz/visualizer_rerun.h>
@@ -755,6 +756,8 @@ void GlimCbsBridge::shutdown() {
 
 void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
   private_nh.param<bool>("glim_cbs_bridge_enable", enabled_, false);
+  private_nh.param<bool>("glim_cbs_experimental_local_gpu_batching",
+                         experimental_local_gpu_batching_, false);
   private_nh.param<bool>("glim_cbs_experimental_native_imu_mean_alignment",
                          experimental_native_imu_mean_alignment_, false);
   if (enabled_ && experimental_native_imu_mean_alignment_)
@@ -3343,7 +3346,13 @@ void GlimCbsBridge::publishOutgoingBeliefs(
         nullptr;
     if (mode_ == Mode::ActiveWindowTemporary && sidecar_) {
       const auto set_marginalization_graph_start = TimingClock::now();
-      sidecar_->setMarginalizationGraph(cbs::BPSAM::MarginalizationType::LOCAL);
+      if (experimental_local_gpu_batching_) {
+        sidecar_->setMarginalizationGraph(
+            cbs::BPSAM::MarginalizationType::LOCAL,
+            linearizeCbsLocalGraphBatched);
+      } else {
+        sidecar_->setMarginalizationGraph(cbs::BPSAM::MarginalizationType::LOCAL);
+      }
       set_marginalization_graph_ms =
           timing ? timing_elapsed_ms(set_marginalization_graph_start) : 0.0;
       local_covariance_smoother = sidecar_.get();

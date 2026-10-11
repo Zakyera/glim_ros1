@@ -273,6 +273,7 @@ class GlimCbsBridge {
  private:
   bool enabled_ = false;
   bool experimental_native_imu_mean_alignment_ = false;
+  bool experimental_local_gpu_batching_ = false;
   std::unique_ptr<CbsNativeImuMeanBridge> native_imu_mean_bridge_;
   bool publish_beliefs_ = false;
   bool receive_external_beliefs_ = false;
