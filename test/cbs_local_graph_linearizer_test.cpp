@@ -259,6 +259,87 @@ TEST_F(LocalLinearizerGpu, ErrorEvaluationAfterBatchUsesNewValues) {
   EXPECT_NEAR(expected,actual,1e-8+1e-6*std::abs(expected));
 }
 
+TEST_F(LocalLinearizerGpu, IndependentHistoriesAndNativeCacheInterleaving) {
+  const auto initial=poses(5);
+  auto old=graph(initial,12), candidate=graph(initial,12);
+  for(int step=0;step<40;++step) {
+    const auto v=poses(5,.06*std::sin(.4*step));
+    // Exercise existing native compaction, including an unconsumed error cache.
+    if(step%5==0) {
+      for(auto* g : {&old,&candidate}) {
+        gtsam_points::NonlinearFactorSetGPU native; native.clear_counts(); native.add(*g);
+        native.linearize(v); g->linearize(v);
+      }
+    }
+    auto a=old.linearize(v), b=glim::linearizeCbsLocalGraphBatched(candidate,v);
+    nearMatrix(a->augmentedHessian(),b->augmentedHessian(),1e-8,1e-6);
+    Marginals ma(*a,v),mb(*b,v);
+    nearMatrix(ma.jointMarginalCovariance(v.keys()).fullMatrix(),
+               mb.jointMarginalCovariance(v.keys()).fullMatrix(),1e-10,1e-6);
+    nearMatrix(relativeCov(ma,v),relativeCov(mb,v),1e-10,1e-6);
+    const auto next=poses(5,.07*std::cos(.3*step));
+    const auto expected=old.error(next), actual=candidate.error(next);
+    EXPECT_DOUBLE_EQ(expected,actual);
+  }
+}
+
+TEST_F(LocalLinearizerGpu, PendingNativeLinearizationFallsBackWithoutOverwrite) {
+  const auto a=poses(4),b=poses(4,.05);
+  auto old=graph(a,8),candidate=graph(a,8);
+  for(auto* g : {&old,&candidate}) {
+    gtsam_points::NonlinearFactorSetGPU native; native.clear_counts(); native.add(*g); native.linearize(a);
+  }
+  // Old behavior consumes its pending result, even at other Values. Do not
+  // "repair" that pre-existing native policy from inside the covariance helper.
+  nearMatrix(old.linearize(b)->augmentedHessian(),
+             glim::linearizeCbsLocalGraphBatched(candidate,b)->augmentedHessian(),0,0);
+  EXPECT_DOUBLE_EQ(old.error(b),candidate.error(b));
+  compare(candidate,poses(4,.025),true);
+}
+
+TEST_F(LocalLinearizerGpu, UnaryGpuFactor) {
+  const auto v=poses(4); auto g=graph(v,5);
+  auto [stream,buffer]=streams->get_stream_buffer();
+  g.emplace_shared<gtsam_points::IntegratedVGICPFactorGPU>(Pose3(),X(2),map,cloud,stream,buffer);
+  compare(g,v,true); compare(g,poses(4,.04),true,true);
+}
+
+class DerivedGpu : public gtsam_points::IntegratedVGICPFactorGPU {
+ public:
+  using IntegratedVGICPFactorGPU::IntegratedVGICPFactorGPU;
+  void issue_linearize(const void*,const void*,void*) override {
+    throw std::runtime_error("derived factor must not enter compatibility batch");
+  }
+};
+TEST_F(LocalLinearizerGpu, DerivedGpuUsesWholeGraphSynchronousFallback) {
+  const auto v=poses(4); auto g=graph(v,5);
+  auto [stream,buffer]=streams->get_stream_buffer();
+  g.emplace_shared<DerivedGpu>(X(1),X(2),map,cloud,stream,buffer);
+  compare(g,v,true); compare(g,poses(4,.03),true,true);
+}
+
+TEST_F(LocalLinearizerGpu, PreflightRejectsInvalidSetWithoutPreparedCaches) {
+  const auto v=poses(4); auto g=graph(v,5);
+  Values missing=v; missing.erase(X(2));
+  EXPECT_THROW(glim::linearizeCbsLocalGraphBatched(g,missing),std::exception);
+  auto clean=[&] {
+    for(const auto& f:g) if(auto* gpu=dynamic_cast<gtsam_points::IntegratedVGICPFactorGPU*>(f.get()))
+      EXPECT_FALSE(gpu->has_cached_linearization());
+  };
+  clean();
+  gtsam_points::NonlinearFactorSetGPU batch; batch.clear_counts(); batch.add(g);
+  EXPECT_THROW(batch.linearizePreservingSynchronousVGICP(missing),std::exception); clean();
+  batch.add(g.back());
+  EXPECT_THROW(batch.linearizePreservingSynchronousVGICP(v),std::invalid_argument); clean();
+  compare(g,poses(4,.02),true);
+  gtsam_points::NonlinearFactorSetGPU native; native.clear_counts(); native.add(g); native.linearize(v);
+  gtsam_points::NonlinearFactorSetGPU pending; pending.clear_counts(); pending.add(g);
+  EXPECT_THROW(pending.linearizePreservingSynchronousVGICP(v),std::invalid_argument);
+  for(const auto& f:g) if(auto* gpu=dynamic_cast<gtsam_points::IntegratedVGICPFactorGPU*>(f.get()))
+    EXPECT_TRUE(gpu->has_cached_linearization());
+  g.linearize(v); clean();
+}
+
 TEST_F(LocalLinearizerGpu, DISABLED_Timing) {
   using Clock = std::chrono::steady_clock;
   for (size_t n : {8u,64u,256u}) {
