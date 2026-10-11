@@ -1,0 +1,40 @@
+GLIM CBS active-factor diagnostics: computational budget
+2026-10-10
+
+logActiveWindowFactorDiagnostics used to run on every active-window-temporary
+update. The existing glim_cbs_active_factor_detail_log_enable flag suppressed
+per-neighbor printing only; it did NOT suppress error/Hessian calculations.
+Repeated GPU factor queries could therefore delay actual belief publication.
+
+New private-node ROS parameters:
+  glim_cbs_active_factor_diagnostics_enable       false (default)
+  glim_cbs_active_factor_diagnostics_stride       20 (default)
+  glim_cbs_active_factor_diagnostics_max_updates  40 (default)
+
+With enable=false, return before calculateEstimate/error/linearize. With true,
+sample eligible updates 0, stride, 2*stride, ... until max_updates attempts.
+Only updates with active temporary external factors are eligible. Nonpositive
+max_updates disables sampling; it never means unlimited. Nonpositive stride
+clamps to 1. Existing detail-print and detail-row-limit settings apply inside
+selected samples only. Factor lifetime counters advance independently.
+
+These are diagnostic controls, NOT estimator/covariance/gating controls.
+The sidecar and LOCAL outgoing covariance construction remain unchanged.
+The separate capped receiver_local_competition audit remains available and
+was kept enabled in the performance retest. Full downstream revision exports
+were also retained. Do not disable the auxiliary smoother to gain speed:
+active_window_temporary currently relies on it for outgoing LOCAL covariance.
+
+The same codebase contains gtsam_points GPU batching in ISAM2Ext. The generic
+BPSAM sidecar/marginal reconstruction does not use that same batching path.
+Reusing it is a possible later optimization, NOT implemented or validated here.
+It requires matching the exact linearization Values and covariance results;
+reusing a stale Hessian or merely muting GPU warnings is not equivalent.
+
+Evidence and bounded ETH1 test:
+  /home/yeranis/repos/V4RL/cbs_gtsam4.3/runs/glim_cbs_diagnostic_budget_20261010
+
+The tested libglim_ros.so is private under prepared/private_build. Shared
+devel libraries and prior run binaries were not replaced. Future launches must
+explicitly load a build containing this change; setting the new parameters on
+an older library does not remove its unconditional diagnostic calculations.

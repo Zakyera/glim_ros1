@@ -5,6 +5,7 @@
 #include <cbs/utils/relative_pose_covariance.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/GaussianFactor.h>
+#include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/JointMarginal.h>
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/slam/dataset.h>
@@ -754,6 +755,11 @@ void GlimCbsBridge::shutdown() {
 
 void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
   private_nh.param<bool>("glim_cbs_bridge_enable", enabled_, false);
+  private_nh.param<bool>("glim_cbs_experimental_native_imu_mean_alignment",
+                         experimental_native_imu_mean_alignment_, false);
+  if (enabled_ && experimental_native_imu_mean_alignment_)
+    native_imu_mean_bridge_ = std::make_unique<CbsNativeImuMeanBridge>(
+        IMUIntegrationParams());
   private_nh.param<bool>(
       "glim_cbs_publish_beliefs", publish_beliefs_, enabled_);
   private_nh.param<bool>("glim_cbs_receive_external_beliefs",
@@ -949,6 +955,23 @@ void GlimCbsBridge::configure(ros::NodeHandle& private_nh) {
                            covariance_scale_);
   private_nh.param<double>(
       "glim_cbs_odom_relax_factor", relax_factor_, relax_factor_);
+  bool active_factor_diagnostics_enable = false;
+  int active_factor_diagnostics_stride = 20;
+  int active_factor_diagnostics_max_updates = 40;
+  private_nh.param<bool>("glim_cbs_active_factor_diagnostics_enable",
+                         active_factor_diagnostics_enable, false);
+  private_nh.param<int>("glim_cbs_active_factor_diagnostics_stride",
+                        active_factor_diagnostics_stride, 20);
+  private_nh.param<int>("glim_cbs_active_factor_diagnostics_max_updates",
+                        active_factor_diagnostics_max_updates, 40);
+  active_factor_diagnostics_budget_.configure(
+      active_factor_diagnostics_enable, active_factor_diagnostics_stride,
+      active_factor_diagnostics_max_updates);
+  ROS_INFO_STREAM("GLIM CBS active-factor diagnostics: enabled="
+                  << active_factor_diagnostics_enable << ", stride="
+                  << std::max(1, active_factor_diagnostics_stride)
+                  << ", max_updates="
+                  << std::max(0, active_factor_diagnostics_max_updates));
   private_nh.param<bool>("glim_cbs_active_factor_detail_log_enable",
                          active_factor_detail_log_enable_,
                          active_factor_detail_log_enable_);
@@ -1224,6 +1247,9 @@ void GlimCbsBridge::onSmootherUpdate(
   const auto total_start = TimingClock::now();
   const auto update_timestamps_start = TimingClock::now();
   updatePoseTimestamps(new_stamps);
+  if (native_imu_mean_bridge_)
+    native_imu_mean_bridge_->pruneBefore(
+        latestPoseStamp() - std::max(1.0, 3.0 * smoother.smootherLag()));
   const double update_timestamps_ms =
       timing ? timing_elapsed_ms(update_timestamps_start) : 0.0;
 
@@ -1469,7 +1495,15 @@ void GlimCbsBridge::onSmootherUpdateFinish(
   publishOdometryAndRerun(smoother);
   const double publish_odom_ms =
       timing ? timing_elapsed_ms(publish_odom_start) : 0.0;
+  const auto active_diagnostics_start = TimingClock::now();
   logActiveWindowFactorDiagnostics(smoother);
+  if (timing) {
+    ROS_INFO_STREAM("GLIM_CBS_DIAGNOSTIC_TIMING_ROW,"
+                    << (has_last_pose_key_ ? poseIndex(last_pose_key_) : 0u)
+                    << "," << timing_elapsed_ms(active_diagnostics_start)
+                    << "," << active_factor_diagnostics_budget_.samples()
+                    << "," << active_factor_diagnostics_budget_.seen());
+  }
   const ros::Time stamp =
       has_last_pose_key_
           ? ros::Time(pose_timestamps_sec_.at(poseIndex(last_pose_key_)))
@@ -1603,6 +1637,11 @@ void GlimCbsBridge::onSmootherUpdateFinish(
         << ",0,0,0," << temporary_ms << "," << publish_odom_ms << "," << outgoing_ms << ","
         << scalar_ms << ",0," << timing_elapsed_ms(total_start));
   }
+}
+
+void GlimCbsBridge::cacheNativeImu(double stamp, const Eigen::Vector3d& acc,
+                                    const Eigen::Vector3d& gyro) {
+  if (native_imu_mean_bridge_) native_imu_mean_bridge_->append(stamp, acc, gyro);
 }
 
 void GlimCbsBridge::updatePoseTimestamps(
@@ -2241,6 +2280,16 @@ void GlimCbsBridge::logActiveWindowFactorDiagnostics(
     return;
   }
 
+  // Lifecycle accounting must not depend on whether costly diagnostics run.
+  for (auto& item : active_window_external_factors_) {
+    ++item.second.active_update_count;
+  }
+  // Gate before calculateEstimate/error/linearize. The old detail-log flag
+  // controlled only printing, leaving all GPU factor queries unconditional.
+  if (!active_factor_diagnostics_budget_.shouldSample()) {
+    return;
+  }
+
   gtsam::Values estimate;
   try {
     estimate = smoother.calculateEstimate();
@@ -2263,7 +2312,6 @@ void GlimCbsBridge::logActiveWindowFactorDiagnostics(
   size_t active_factor_detail_rows = 0u;
   for (auto& [receiver_edge_id, tracked] : active_window_external_factors_) {
     (void)receiver_edge_id;
-    ++tracked.active_update_count;
 
     double cbs_error = std::numeric_limits<double>::quiet_NaN();
     double cbs_hessian_frobenius = std::numeric_limits<double>::quiet_NaN();
@@ -2469,8 +2517,48 @@ bool GlimCbsBridge::buildExternalFactor(
   }
   try {
     gtsam::Matrix6 covariance = matrix6FromArray(matched.incoming.covariance);
-    const gtsam::Pose3 measured =
+    gtsam::Pose3 measured =
         gtsam::Pose3::Expmap(vector6FromArray(matched.incoming.relative_mu));
+    if (experimental_native_imu_mean_alignment_) {
+      const double from_stamp = pose_timestamps_sec_.at(matched.local_from_index);
+      const double to_stamp = pose_timestamps_sec_.at(matched.local_to_index);
+      // Scan poses are stamped at scan START, whereas native GLIM has already
+      // received IMU through the scan. A camera endpoint may therefore be later
+      // than the newest scan pose and still be causally available. Bound the
+      // nominal bridge by RECEIVED IMU, never by a future optimized pose or by
+      // an extrapolation of the last sample. between() also verifies coverage.
+      const double causal_limit = native_imu_mean_bridge_->availableUntil();
+      auto bridge = [&](double from, double to) -> gtsam::Pose3 {
+        if (from == to) return gtsam::Pose3();
+        const double first = std::min(from, to);
+        const auto& prior = smoother.getLinearizationPoint();
+        for (size_t i = pose_timestamps_sec_.size(); i-- > 0;) {
+          const double stamp = pose_timestamps_sec_[i];
+          if (!std::isfinite(stamp) || stamp > first) continue;
+          const gtsam::Symbol x('x', i), v('v', i), b('b', i);
+          if (!prior.exists(x) || !prior.exists(v) || !prior.exists(b)) continue;
+          return native_imu_mean_bridge_->between(stamp,
+              gtsam::NavState(smoother.calculateEstimate<gtsam::Pose3>(x),
+                             smoother.calculateEstimate<gtsam::Vector3>(v)),
+              smoother.calculateEstimate<gtsam::imuBias::ConstantBias>(b),
+              from, to, causal_limit);
+        }
+        throw std::runtime_error("GLIM mean bridge: no active native anchor");
+      };
+      const auto left = bridge(from_stamp, matched.incoming.from_stamp_sec);
+      const auto right = bridge(matched.incoming.to_stamp_sec, to_stamp);
+      const auto raw = measured;
+      measured = left.compose(raw).compose(right);
+      ROS_INFO_STREAM(std::setprecision(17) << "GLIM_CBS_MEAN_ALIGNMENT_ROW,"
+          << matched.incoming.from_pose_index << "," << matched.incoming.to_pose_index
+          << "," << matched.local_from_index << "," << matched.local_to_index
+          << "," << matched.incoming.from_stamp_sec << ","
+          << matched.incoming.to_stamp_sec << "," << from_stamp << ","
+          << to_stamp << "," << causal_limit << ","
+          << cbs::relative_pose_covariance::matrixToken(gtsam::Pose3::Logmap(raw))
+          << "," << cbs::relative_pose_covariance::matrixToken(gtsam::Pose3::Logmap(measured))
+          << "," << cbs::relative_pose_covariance::matrixToken(covariance));
+    }
     if (health_receiver_params_.enable &&
         health_receiver_params_.receiver_nis_enable) {
       cbs::health_aware::NisResult nis_result;
@@ -2663,7 +2751,8 @@ bool GlimCbsBridge::appendExternalFactor(
       << cbs::relative_pose_covariance::matrixToken(inserted_covariance));
   try {
     logReceiverLocalCompetition(
-        matched, smoother, new_values, *new_factors, inserted_covariance);
+        matched, smoother, new_values, *new_factors, inserted_covariance,
+        factor);
     if (live_revision_enable_) {
       const SourceBeliefId id{
           static_cast<int>(matched.incoming.source_agent),
@@ -2727,7 +2816,8 @@ void GlimCbsBridge::logReceiverLocalCompetition(
     const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
     const gtsam::Values& new_values,
     const gtsam::NonlinearFactorGraph& pending_factors,
-    const gtsam::Matrix6& inserted_covariance) {
+    const gtsam::Matrix6& inserted_covariance,
+    const gtsam::NonlinearFactor::shared_ptr& incoming_factor) {
   if (receiver_local_competition_audit_max_samples_ == 0u ||
       receiver_local_competition_audit_count_ >=
           receiver_local_competition_audit_max_samples_) {
@@ -2753,6 +2843,53 @@ void GlimCbsBridge::logReceiverLocalCompetition(
         audit_values.insert(key_value.key, key_value.value);
       }
     }
+
+    // Passive, capped diagnostic: evaluate the ACTUAL incoming factor and all
+    // local quantities at this one Values. Never insert it into local_graph.
+    const auto* incoming = dynamic_cast<const gtsam::BetweenFactor<gtsam::Pose3>*>(
+        incoming_factor.get());
+    if (!incoming) {
+      throw std::runtime_error("incoming audit factor is not Pose3 BetweenFactor");
+    }
+    const auto emit_matrix = [&](const char* label, const gtsam::Matrix& value) {
+      ROS_INFO_STREAM("CBS_RECEIVER_INCOMING_MATRIX_ROW,"
+          << directionToken(matched.incoming.source_agent, self_agent_id_)
+          << "," << poseKeyToken(matched.local_from_key) << ","
+          << poseKeyToken(matched.local_to_key) << "," << sample_index << ","
+          << label << "," << value.rows() << "," << value.cols() << ","
+          << cbs::relative_pose_covariance::matrixToken(value));
+    };
+    const auto from = audit_values.at<gtsam::Pose3>(matched.local_from_key);
+    const auto to = audit_values.at<gtsam::Pose3>(matched.local_to_key);
+    gtsam::Matrix H_from, H_to;
+    const gtsam::Vector residual = incoming->evaluateError(from, to, H_from, H_to);
+    const gtsam::Vector whitened = incoming->whitenedError(audit_values);
+    std::vector<gtsam::Matrix> jacobians{H_from, H_to};
+    gtsam::Vector whitened_system = residual;
+    incoming->noiseModel()->WhitenSystem(jacobians, whitened_system);
+    gtsam::Matrix J(6, 12);
+    J << jacobians[0], jacobians[1];
+    gtsam::GaussianFactorGraph linear;
+    linear.push_back(incoming->linearize(audit_values));
+    gtsam::Ordering order;
+    order.push_back(matched.local_from_key);
+    order.push_back(matched.local_to_key);
+    const auto [hessian, eta] = linear.hessian(order);
+    emit_matrix("from_pose", from.matrix());
+    emit_matrix("to_pose", to.matrix());
+    emit_matrix("measurement", incoming->measured().matrix());
+    emit_matrix("covariance", inserted_covariance);
+    emit_matrix("residual", residual);
+    emit_matrix("whitened_residual", whitened);
+    emit_matrix("whitened_system_residual", whitened_system);
+    emit_matrix("H_from", H_from);
+    emit_matrix("H_to", H_to);
+    emit_matrix("J_whitened", J);
+    emit_matrix("hessian", hessian);
+    emit_matrix("gradient", -eta);
+    gtsam::Matrix cost(1, 1);
+    cost(0, 0) = incoming->error(audit_values);
+    emit_matrix("cost", cost);
 
     std::unordered_set<const gtsam::NonlinearFactor*> external_factors;
     external_factors.reserve(persistent_external_factors_.size() +
@@ -3004,6 +3141,9 @@ bool GlimCbsBridge::appendActiveWindowTemporaryFactor(
     return false;
   }
 
+  // Same no-op-by-default diagnostic as the persistent path, before insertion.
+  logReceiverLocalCompetition(
+      matched, smoother, new_values, *new_factors, covariance, factor);
   const size_t new_factor_index = new_factors->size();
   new_factors->push_back(factor);
   capturePoseMergeDiagnostic(

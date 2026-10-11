@@ -238,6 +238,9 @@ void GlimROS::insert_imu(
   stamp += imu_time_offset;
   time_keeper->validate_imu_stamp(stamp);
 
+  if (cbs_bridge)
+    cbs_bridge->cacheNativeImu(stamp, acc_scale * linear_acc, angular_vel);
+
   odometry_estimation->insert_imu(stamp, acc_scale * linear_acc, angular_vel);
 
   if (sub_mapping) {

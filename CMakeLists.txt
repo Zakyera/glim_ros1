@@ -119,6 +119,19 @@ target_link_libraries(glim_ros
 target_compile_definitions(glim_ros PUBLIC GLIM_USE_OPENCV)
 
 if(CATKIN_ENABLE_TESTING)
+  catkin_add_gtest(cbs_diagnostic_budget_test
+    test/cbs_diagnostic_budget_test.cpp
+  )
+  if(TARGET cbs_diagnostic_budget_test)
+    target_include_directories(cbs_diagnostic_budget_test PRIVATE include)
+    target_link_libraries(cbs_diagnostic_budget_test gtest_main)
+  endif()
+  catkin_add_gtest(cbs_native_imu_mean_bridge_test
+    test/cbs_native_imu_mean_bridge_test.cpp
+  )
+  if(TARGET cbs_native_imu_mean_bridge_test)
+    target_link_libraries(cbs_native_imu_mean_bridge_test glim_ros gtest_main)
+  endif()
   catkin_add_gtest(dcreg_edge_metadata_test
     test/dcreg_edge_metadata_test.cpp
   )

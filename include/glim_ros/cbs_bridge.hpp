@@ -28,6 +28,8 @@
 
 #include <cbs/bpsam/incremental_fixed_lag_bpsam_smoother.h>
 #include <cbs/utils/health_aware_relative_cbs.h>
+#include <glim_ros/cbs_diagnostic_budget.hpp>
+#include <glim_ros/cbs_native_imu_mean_bridge.hpp>
 
 namespace gtsam_points {
 class IncrementalFixedLagSmootherExtWithFallback;
@@ -47,6 +49,8 @@ class GlimCbsBridge {
 
   bool enabled() const { return enabled_; }
   void shutdown();
+  void cacheNativeImu(double stamp, const Eigen::Vector3d& acc,
+                      const Eigen::Vector3d& gyro);
 
  public:
   enum class Mode {
@@ -193,7 +197,8 @@ class GlimCbsBridge {
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
       const gtsam::Values& new_values,
       const gtsam::NonlinearFactorGraph& pending_factors,
-      const gtsam::Matrix6& inserted_covariance);
+      const gtsam::Matrix6& inserted_covariance,
+      const gtsam::NonlinearFactor::shared_ptr& incoming_factor);
   bool appendActiveWindowTemporaryFactor(
       const MatchedBelief& matched,
       const gtsam_points::IncrementalFixedLagSmootherExtWithFallback& smoother,
@@ -267,6 +272,8 @@ class GlimCbsBridge {
 
  private:
   bool enabled_ = false;
+  bool experimental_native_imu_mean_alignment_ = false;
+  std::unique_ptr<CbsNativeImuMeanBridge> native_imu_mean_bridge_;
   bool publish_beliefs_ = false;
   bool receive_external_beliefs_ = false;
   Mode mode_ = Mode::ObserveOnly;
@@ -335,6 +342,7 @@ class GlimCbsBridge {
   size_t outgoing_publish_count_ = 0u;
   double covariance_scale_ = 1.0;
   double relax_factor_ = 0.0;
+  CbsDiagnosticBudget active_factor_diagnostics_budget_;
   bool active_factor_detail_log_enable_ = false;
   size_t active_factor_detail_max_rows_per_update_ = 1000u;
   size_t receiver_local_competition_audit_max_samples_ = 0u;
